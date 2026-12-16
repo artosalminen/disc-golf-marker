@@ -381,6 +381,14 @@ function download(bytes, name, type) {
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
+// Anonymous usage events (GoatCounter, loaded by index.html; skipped on localhost).
+// Only the action and a summary of the kinds of items - never the design content.
+function track(event) {
+  try {
+    const kinds = [...new Set(design.item.map((i) => `${i.type}@${i.on || 'face'}`))].sort().join(' ');
+    window.goatcounter?.count?.({ path: event, title: `${design.mode} ${design.edge} | ${kinds || 'empty'}`, event: true });
+  } catch { /* analytics must never break the page */ }
+}
 function make3mf(p) { return build3mf(p, fileBase(), undefined, printSettings(current.cfg, current.cup)); }
 async function freshParts() {
   clearTimeout(timer);
@@ -396,12 +404,13 @@ function bambuLink(url) {
 }
 
 function bindDownloads() {
-  $('dl3mf').onclick = async () => { const p = await freshParts(); download(make3mf(p), fileBase() + '.3mf', 'model/3mf'); };
+  $('dl3mf').onclick = async () => { const p = await freshParts(); download(make3mf(p), fileBase() + '.3mf', 'model/3mf'); track('download-3mf'); };
   $('dlStl').onclick = async () => {
     const p = await freshParts();
     const files = {};
     for (const [k, m] of Object.entries(p)) files[`${fileBase()}-${k}.stl`] = buildStl(m);
     download(zipFiles(files), fileBase() + '-stl.zip', 'application/zip');
+    track('download-stl');
   };
   const shareBtn = $('shareLink');
   if (!canShareLinks) { shareBtn.disabled = true; shareBtn.title = 'Link sharing needs a newer browser'; }
@@ -409,6 +418,7 @@ function bindDownloads() {
     if (!canShareLinks) return;
     try {
       const url = await shareUrl(cleanDesign());
+      track('copy-share-link');
       if (navigator.clipboard && navigator.clipboard.writeText) {
         await navigator.clipboard.writeText(url);
         note(url.length > 8000
@@ -470,9 +480,11 @@ function bindDownloads() {
         const body = await res.json().catch(() => ({}));
         if (!res.ok || !body.url) throw new Error(body.error || res.statusText || 'no link returned');
         note('Opening Bambu Studio… (allow the browser to open it; Bambu Studio asks once to trust this site)', 12000);
+        track('open-in-bambu');
         location.href = bambuLink(body.url);
       } catch (err) {
         showMessages([{ cls: 'error', text: 'Upload failed: ' + err.message + ' - use Download 3MF instead.' }]);
+        track('open-in-bambu-failed');
       } finally { $('openBambu').disabled = false; }
     };
   }
@@ -514,7 +526,7 @@ async function main() {
     if (canShareLinks) {
       try {
         const d = await decodeDesign(location.hash.slice(3));
-        if (d && Array.isArray(d.item)) { design = normalise(d); loadedFromUrl = true; }
+        if (d && Array.isArray(d.item)) { design = normalise(d); loadedFromUrl = true; setTimeout(() => track('opened-share-link'), 3000); }
       } catch { /* malformed link: fall back to the remembered design */ }
     }
     history.replaceState(null, '', location.pathname + location.search);

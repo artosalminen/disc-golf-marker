@@ -50,8 +50,17 @@ format as MakerWorld: `bambustudio://open?file=<url-encoded https URL of a .3mf>
 uploads the 3MF to temporary storage. The service in [`server/`](server/) runs on Vercel
 and stores the file in Vercel Blob under a random name. Files are deleted after about a day.
 The first time, Bambu Studio asks you to confirm files from this site, because only
-MakerWorld's own servers are on its trusted list. Nothing else is uploaded. Set
+MakerWorld's own servers are on its trusted list. Nothing else is uploaded. The service
+accepts files up to 3 MB, at most 500 a day, and 10 a minute per IP (a Vercel Firewall rule). Set
 `UPLOAD_URL` in [`web/js/config.js`](web/js/config.js) to `''` to turn the button off.
+
+### Usage statistics
+
+The page counts visits and button clicks (Download 3MF/STL, Open in Bambu Studio, share
+links) with [GoatCounter](https://www.goatcounter.com/): no cookies, no personal data, so no
+consent banner is needed. Events carry only the style and the kinds of items used, such as
+`inlay bevel | arc@face qr@cup`, never the text or images. Share-link designs live in the
+`#` part of the address, which is never sent anywhere.
 
 ## Printing tips
 
