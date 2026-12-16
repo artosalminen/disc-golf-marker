@@ -27,7 +27,12 @@ nothing is uploaded.
 3. **Download 3MF** and double-click it to open it in Bambu Studio. It loads as one object
    with two parts, *marker body* (filament 1) and *marker art* (filament 2), and uses your
    currently selected printer and filament presets.
-4. **Save design** stores a `.json` file. It includes embedded SVGs and opens again in the
+4. **Copy share link** puts the whole design in the link (after `#s=`, compressed),
+   the same way as [vehicle-tco](https://slmnn.fi/vehicle-tco/). The part after `#` is never
+   sent to the server. Opening a shared link shows that design without overwriting yours
+   until you change something.
+5. The site remembers your last design in this browser's local storage.
+6. **Save design** stores a `.json` file. It includes embedded SVGs and opens again in the
    web app or in the Python tool below.
 
 ### "Open in Bambu Studio"

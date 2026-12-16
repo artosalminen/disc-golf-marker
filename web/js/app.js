@@ -5,6 +5,7 @@ import { svgToPolys, sizeSvg } from './core/svg.js';
 import { buildArt, buildParts, DEFAULTS } from './core/generate.js';
 import { build3mf, buildStl, zipFiles } from './core/export.js';
 import { UPLOAD_URL, EXAMPLE_3MF } from './config.js';
+import { canShareLinks, shareUrl, decodeDesign } from './share.js';
 
 const STORE_KEY = 'disc-golf-marker/design/v1';
 const FONT_FILES = {
@@ -331,6 +332,14 @@ function recolor() {
   if (preview3d) preview3d.setColors(colors());
 }
 
+let noteTimer = null;
+function note(text, ms = 4000) {
+  const el = $('note');
+  el.textContent = text;
+  clearTimeout(noteTimer);
+  if (ms) noteTimer = setTimeout(() => { el.textContent = ''; }, ms);
+}
+
 function showMessages(list) {
   const ul = $('messages');
   ul.replaceChildren(...list.map(({ cls, text }) => { const li = document.createElement('li'); li.className = cls; li.textContent = text; return li; }));
@@ -370,6 +379,24 @@ function bindDownloads() {
     const files = {};
     for (const [k, m] of Object.entries(p)) files[`${fileBase()}-${k}.stl`] = buildStl(m);
     download(zipFiles(files), fileBase() + '-stl.zip', 'application/zip');
+  };
+  const shareBtn = $('shareLink');
+  if (!canShareLinks) { shareBtn.disabled = true; shareBtn.title = 'Link sharing needs a newer browser'; }
+  shareBtn.onclick = async () => {
+    if (!canShareLinks) return;
+    try {
+      const url = await shareUrl(cleanDesign());
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(url);
+        note(url.length > 8000
+          ? `Link copied (${Math.round(url.length / 1000)} k characters - long because of the embedded SVG; some chat apps may cut it, use Save design instead)`
+          : 'Link copied - anyone with the link sees this design', url.length > 8000 ? 9000 : 4000);
+      } else {
+        window.prompt('Copy this link:', url);
+      }
+    } catch (e) {
+      note('Could not create a link: ' + e.message);
+    }
   };
   $('saveDesign').onclick = () => download(JSON.stringify(cleanDesign(), null, 2), fileBase() + '.json', 'application/json');
   $('loadDesign').onchange = async (e) => {
@@ -449,14 +476,29 @@ async function main() {
     $('fatal').textContent = 'Could not start the geometry engine (WebAssembly): ' + e.message;
     return;
   }
-  let stored = null;
-  try { stored = JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); } catch { /* ignore */ }
-  design = stored && Array.isArray(stored.item) ? normalise(stored) : await defaultDesign();
+  // 1. a shared link (#s=...) wins, but is not saved until the user edits it
+  let loadedFromUrl = false;
+  if (location.hash.startsWith('#s=')) {
+    if (canShareLinks) {
+      try {
+        const d = await decodeDesign(location.hash.slice(3));
+        if (d && Array.isArray(d.item)) { design = normalise(d); loadedFromUrl = true; }
+      } catch { /* malformed link: fall back to the remembered design */ }
+    }
+    history.replaceState(null, '', location.pathname + location.search);
+  }
+  // 2. otherwise the last design on this device, 3. otherwise the example
+  if (!loadedFromUrl) {
+    let stored = null;
+    try { stored = JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); } catch { /* ignore */ }
+    design = stored && Array.isArray(stored.item) ? normalise(stored) : await defaultDesign();
+  }
   await loadFont(design.font).catch(() => loadFont('Lato Black'));
   bindSettings(); bindDownloads(); bindTabs();
   syncSettings(); renderItems();
   await rebuild();
   if (location.hash === '#3d') document.querySelector('[data-view="3d"]').click();
+  if (loadedFromUrl) note('Loaded a shared design - it is saved on this device when you change something', 9000);
   document.body.dataset.ready = '1';
 }
 main();
