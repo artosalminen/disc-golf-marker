@@ -5,10 +5,11 @@
 
 mode     = "inlay"    # "inlay" = 2 colours (body = filament 1, art = filament 2)
                       # "engrave" = 1 colour, art cut into the face
-depth    = 0.6        # inlay: 0.6 = 3 layers at 0.2 mm. engrave: 0.6-1.0 works well
+depth    = 0.8        # inlay: 0.8 = 4 layers at 0.2 mm (opaque art). engrave: 0.6-1.0 works well
 diameter = 100        # marker size
 height   = 10
 edge     = "bevel"    # face edge: "bevel" (45 deg), "rounded" or "sharp" (largest face)
+side     = "face"     # art side: "face" (flat, printed on the bed) or "cup" (inside the cup, printed face up)
 font     = "Lato Black"   # bundled: Lato Black, Lato Bold, Archivo Black, Anton, Bebas Neue,
                           # Russo One, Black Ops One, Permanent Marker, Lobster
                           # or a system font name / path to a .ttf

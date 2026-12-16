@@ -4,6 +4,7 @@ import { setWasm } from './core/shapes.js';
 import { svgToPolys, sizeSvg } from './core/svg.js';
 import { buildArt, buildParts, DEFAULTS } from './core/generate.js';
 import { build3mf, buildStl, zipFiles } from './core/export.js';
+import { printSettings } from './core/generate.js';
 import { UPLOAD_URL } from './config.js';
 import { canShareLinks, shareUrl, decodeDesign } from './share.js';
 
@@ -231,6 +232,7 @@ function bindSettings() {
   num('depth', 'depth'); num('diameter', 'diameter'); num('height', 'height');
   $('mode').addEventListener('change', () => { design.mode = $('mode').value; syncSettings(); schedule(); });
   $('edge').addEventListener('change', () => { design.edge = $('edge').value; syncSettings(); schedule(); });
+  $('side').addEventListener('change', () => { design.side = $('side').value; syncSettings(); schedule(); });
   $('invert').addEventListener('change', () => { design.invert = $('invert').checked; schedule(); });
   $('font').addEventListener('change', () => { design.font = $('font').value; schedule(); });
   $('colorBody').addEventListener('input', () => { design.colors[0] = $('colorBody').value; recolor(); });
@@ -240,6 +242,7 @@ function syncSettings() {
   $('mode').value = design.mode; $('depth').value = design.depth; $('diameter').value = design.diameter;
   $('height').value = design.height; $('invert').checked = !!design.invert;
   $('edge').value = ['bevel', 'rounded', 'sharp'].includes(design.edge) ? design.edge : 'bevel';
+  $('side').value = design.side === 'cup' ? 'cup' : 'face';
   fillFontSelect($('font'), design.font, false);
   $('colorBody').value = design.colors[0]; $('colorArt').value = design.colors[1];
   $('colorArtLabel').hidden = design.mode === 'engrave';
@@ -251,7 +254,9 @@ function syncSettings() {
     rounded: 'Rounded edge around the face: softest feel; the lowest curve is a small overhang at the bed.',
     sharp: 'Square edge: the flat face goes almost to the rim, giving the most room for art.',
   }[$('edge').value];
-  $('modeHint').textContent += ' ' + edgeHint;
+  $('modeHint').textContent += ' ' + edgeHint + ' ' + ($('side').value === 'cup'
+    ? 'Art inside the cup prints facing up (ironed, any plate) and reads as printed.'
+    : 'Art on the face prints against the bed: use a smooth plate for a crisp, scannable face.');
 }
 
 // ---------------------------------------------------------------------------
@@ -299,7 +304,7 @@ async function rebuild() {
     try {
       parts = buildParts(r.art, r.cfg);
       partsToken = token;
-      if (preview3d) preview3d.setParts(parts, colors(), r.cfg.dims.R);
+      if (preview3d) preview3d.setParts(parts, colors(), r.cfg.dims.R, r.cfg.side);
       const vol = (k) => (parts[k] ? (parts[k].volume / 1000).toFixed(1) + ' cm³' : '');
       $('stats').textContent = `${r.cfg.dims.R * 2} × ${r.cfg.dims.H} mm · body ${vol('body')}${parts.art ? ' · art ' + vol('art') : ''} · art stays inside Ø ${(r.cfg.safe_radius * 2).toFixed(0)} mm`;
     } catch (e) {
@@ -367,6 +372,7 @@ function download(bytes, name, type) {
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
+function make3mf(p) { return build3mf(p, fileBase(), undefined, printSettings(current.cfg)); }
 async function freshParts() {
   clearTimeout(timer);
   if (partsToken !== buildToken || !parts) {
@@ -381,7 +387,7 @@ function bambuLink(url) {
 }
 
 function bindDownloads() {
-  $('dl3mf').onclick = async () => { const p = await freshParts(); download(build3mf(p, fileBase()), fileBase() + '.3mf', 'model/3mf'); };
+  $('dl3mf').onclick = async () => { const p = await freshParts(); download(make3mf(p), fileBase() + '.3mf', 'model/3mf'); };
   $('dlStl').onclick = async () => {
     const p = await freshParts();
     const files = {};
@@ -450,7 +456,7 @@ function bindDownloads() {
         const res = await fetch(UPLOAD_URL, {
           method: 'POST',
           headers: { 'Content-Type': 'model/3mf', 'X-File-Name': fileBase() },
-          body: build3mf(p, fileBase()),
+          body: make3mf(p),
         });
         const body = await res.json().catch(() => ({}));
         if (!res.ok || !body.url) throw new Error(body.error || res.statusText || 'no link returned');
@@ -472,7 +478,7 @@ function bindTabs() {
       if (is3d && !preview3d) {
         const { Preview3D } = await import('./preview3d.js');
         preview3d = new Preview3D($('view3d'));
-        if (parts && current) preview3d.setParts(parts, colors(), current.cfg.dims.R);
+        if (parts && current) preview3d.setParts(parts, colors(), current.cfg.dims.R, current.cfg.side);
       }
       if (preview3d) preview3d.resize();
     };

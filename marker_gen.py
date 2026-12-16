@@ -4,6 +4,8 @@
 The marker is a mini disc (default 100 mm x 10 mm) with a flat face that is
 printed on the bed; that face carries the artwork. Artwork is placed in the
 bottom layers, mirrored so that it reads correctly when the marker is flipped.
+With side = "cup" the art goes into the floor inside the cup instead, printed
+facing up (not mirrored, ironed).
 The same geometry is used by the web version in web/js/core.
 
 Modes
@@ -68,7 +70,9 @@ def disc_dims(diameter=100.0, height=10.0, edge="bevel"):
     taper = min(2.5, rim * 0.45)
     face = R - edge_size
     return dict(R=R, H=H, rim=rim, edge=edge, edge_size=edge_size, taper=taper,
-                face_radius=face, safe_radius=round(face - 4.0, 1))
+                face_radius=face, safe_radius=round(face - 4.0, 1),
+                # inside of the cup (floor at z = PLATE, printed facing up)
+                cup_clip=R - rim - 1.2, cup_safe=round(R - rim - 2.5, 1))
 
 
 def _face_edge_points(d):
@@ -108,7 +112,8 @@ def disc_cross_section(d):
 
 DEFAULTS = dict(
     mode="inlay",          # inlay | engrave
-    depth=0.6,             # mm. Inlay: 3 layers at 0.2. Engrave: recess depth
+    depth=0.8,             # mm. Inlay: 4 layers at 0.2 (opaque). Engrave: recess depth
+    side="face",           # art side: face (flat, on the bed) | cup (cup floor, facing up)
     diameter=100.0,        # marker diameter (mm)
     height=10.0,           # marker height (mm)
     edge="bevel",          # face edge: bevel | rounded | sharp
@@ -399,7 +404,8 @@ def compose(items, cfg):
     art = _clean(unary_union([it.placed() for it in items]))
     if cfg["invert"]:
         art = _clean(Point(0, 0).buffer(float(cfg["safe_radius"]), quad_segs=128).difference(art))
-    art = _clean(art.intersection(Point(0, 0).buffer(cfg["dims"]["face_radius"] - 0.5, quad_segs=128)))
+    clip = cfg["dims"]["cup_clip"] if cfg["side"] == "cup" else cfg["dims"]["face_radius"] - 0.5
+    art = _clean(art.intersection(Point(0, 0).buffer(clip, quad_segs=128)))
     return art
 
 
@@ -454,9 +460,13 @@ def make_parts(art, cfg, base_dir):
         raise SystemExit(f"depth must be between 0.1 and {PLATE - 0.6} mm")
     if art.is_empty:
         return {"body": body}
-    # Bed-side face: mirror X so it reads correctly when the marker is flipped.
-    phys = affinity.scale(art, -1, 1, origin=(0, 0))
-    cutter = shape_to_cross_section(phys).extrude(depth + 1.0).translate((0, 0, -1.0))
+    if cfg["side"] == "cup":
+        # Cup floor (z = PLATE) faces up while printing: no mirroring.
+        cutter = shape_to_cross_section(art).extrude(depth + 1.0).translate((0, 0, PLATE - depth))
+    else:
+        # Bed-side face: mirror X so it reads correctly when the marker is flipped.
+        phys = affinity.scale(art, -1, 1, origin=(0, 0))
+        cutter = shape_to_cross_section(phys).extrude(depth + 1.0).translate((0, 0, -1.0))
     carved = body - cutter
     parts = {"body": carved}
     if cfg["mode"] == "inlay":
@@ -482,6 +492,15 @@ def _mesh_xml(oid, verts, tris, uid):
         out.write(f'     <triangle v1="{a}" v2="{b}" v3="{c}"/>\n')
     out.write('    </triangles>\n   </mesh>\n  </object>\n')
     return out.getvalue()
+
+
+def print_settings(cfg):
+    """Per-object Bambu Studio settings: Arachne walls keep thin strokes and small
+    QR modules; ironing smooths the art when it is printed facing up."""
+    s = {"wall_generator": "arachne"}
+    if cfg.get("side") == "cup":
+        s["ironing_type"] = "top"
+    return s
 
 
 def write_3mf(path: Path, parts: dict, name: str, cfg: dict):
@@ -536,6 +555,7 @@ def write_3mf(path: Path, parts: dict, name: str, cfg: dict):
                 f'  <object id="{asm_id}">\n'
                 f'    <metadata key="name" value="{esc}"/>\n'
                 '    <metadata key="extruder" value="1"/>\n'
+                + "".join(f'    <metadata key="{k}" value="{v}"/>\n' for k, v in print_settings(cfg).items())
                 + "".join(cfg_parts) +
                 '  </object>\n  <plate>\n'
                 '    <metadata key="plater_id" value="1"/>\n'
@@ -663,8 +683,9 @@ def generate(cfg: dict, base_dir: Path, out: Path):
         t = Path(c["template"])
         c["template"] = str(t if t.is_absolute() else base_dir / t)
     c["dims"] = disc_dims(float(c["diameter"]), float(c["height"]), c["edge"])
+    c["side"] = "cup" if c.get("side") == "cup" else "face"
     if c.get("safe_radius") is None:
-        c["safe_radius"] = c["dims"]["safe_radius"]
+        c["safe_radius"] = c["dims"]["cup_safe" if c["side"] == "cup" else "safe_radius"]
     print(f"Generating {out.name}  ({c['mode']}, depth {c['depth']} mm, "
           f"{c['dims']['R'] * 2:g} x {c['dims']['H']:g} mm, {c['edge']} edge)")
     items = layout(build_items(c, base_dir), c)
@@ -701,6 +722,7 @@ def main(argv=None):
     ap.add_argument("--diameter", type=float, help="marker diameter, default 100 mm")
     ap.add_argument("--height", type=float, help="marker height, default 10 mm")
     ap.add_argument("--edge", choices=["bevel", "rounded", "sharp"], help="face edge shape, default bevel")
+    ap.add_argument("--side", choices=["face", "cup"], help="art on the flat face (default) or inside the cup")
     ap.add_argument("--font")
     ap.add_argument("--text-height", type=float, default=8.0, help="cap height for --text (mm)")
     ap.add_argument("--svg-width", type=float, default=35.0, help="width for --svg (mm)")
@@ -712,7 +734,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
 
     overrides = {}
-    for k in ("mode", "depth", "font", "template", "diameter", "height", "edge"):
+    for k in ("mode", "depth", "font", "template", "diameter", "height", "edge", "side"):
         if getattr(a, k) is not None:
             overrides[k] = getattr(a, k)
     if a.invert:

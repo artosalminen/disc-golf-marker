@@ -21,6 +21,10 @@ export function discDims(diameter = 100, height = 10, edge = 'bevel') {
     R, H, rim, edge, edgeSize, chamfer: edgeSize, taper,
     faceRadius,
     safeRadius: Math.round((faceRadius - 4.0) * 10) / 10,
+    // inside of the cup (floor at z = PLATE, printed facing up)
+    cupRadius: R - rim,
+    cupClip: R - rim - 1.2,                       // stay clear of the floor fillet
+    cupSafe: Math.round((R - rim - 2.5) * 10) / 10,
   };
 }
 

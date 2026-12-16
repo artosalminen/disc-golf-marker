@@ -39,7 +39,9 @@ export class Preview3D {
     this.camera.updateProjectionMatrix();
   }
 
-  setParts(parts, colors, R) {
+  setParts(parts, colors, R, side = 'face') {
+    // art inside the cup is printed facing up: show it as printed
+    this.group.rotation.y = side === 'cup' ? 0 : Math.PI;
     for (const m of Object.values(this.meshes)) { this.group.remove(m); m.geometry.dispose(); m.material.dispose(); }
     this.meshes = {};
     for (const [k, p] of Object.entries(parts)) {

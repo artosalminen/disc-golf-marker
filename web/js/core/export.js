@@ -24,8 +24,13 @@ function meshXml(id, { verts, tris }) {
   return out.join('');
 }
 
+// Per-object print settings Bambu Studio applies on top of the selected
+// process preset (verified to be read back by Bambu Studio). Arachne varies
+// the line width, so thin strokes and small QR modules don't drop out.
+export const OBJECT_SETTINGS = { wall_generator: 'arachne' };
+
 /** parts: {body, art?} mesh data. Returns a Uint8Array (zip). */
-export function build3mf(parts, name = 'disc golf marker', plateCenter = [128, 128]) {
+export function build3mf(parts, name = 'disc golf marker', plateCenter = [128, 128], objectSettings = OBJECT_SETTINGS) {
   const order = [['body', 1, 'marker body'], ['art', 2, 'marker art']].filter(([k]) => parts[k]);
   const objs = [], comps = [], cfgParts = [];
   order.forEach(([key, ext, label], i) => {
@@ -49,7 +54,9 @@ export function build3mf(parts, name = 'disc golf marker', plateCenter = [128, 1
   const objects = `<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" ${NS}>\n`
     + ` <metadata name="BambuStudio:3mfVersion">1</metadata>\n <resources>\n${objs.join('')} </resources>\n <build/>\n</model>\n`;
   const settings = '<?xml version="1.0" encoding="UTF-8"?>\n<config>\n'
-    + `  <object id="${asm}">\n    <metadata key="name" value="${esc(name)}"/>\n    <metadata key="extruder" value="1"/>\n${cfgParts.join('')}  </object>\n`
+    + `  <object id="${asm}">\n    <metadata key="name" value="${esc(name)}"/>\n    <metadata key="extruder" value="1"/>\n`
+    + Object.entries(objectSettings).map(([k, v]) => `    <metadata key="${esc(k)}" value="${esc(v)}"/>\n`).join('')
+    + `${cfgParts.join('')}  </object>\n`
     + '  <plate>\n    <metadata key="plater_id" value="1"/>\n    <metadata key="plater_name" value=""/>\n    <metadata key="locked" value="false"/>\n'
     + `    <model_instance>\n      <metadata key="object_id" value="${asm}"/>\n      <metadata key="instance_id" value="0"/>\n      <metadata key="identify_id" value="100"/>\n    </model_instance>\n  </plate>\n</config>\n`;
   const types = '<?xml version="1.0" encoding="UTF-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">\n'

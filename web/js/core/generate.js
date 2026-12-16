@@ -10,7 +10,7 @@ import { discDims, discManifold, PLATE } from './disc.js';
 import * as S from './shapes.js';
 
 export const DEFAULTS = {
-  mode: 'inlay', depth: 0.6, diameter: 100, height: 10, edge: 'bevel', font: 'Lato Black',
+  mode: 'inlay', depth: 0.8, side: 'face', diameter: 100, height: 10, edge: 'bevel', font: 'Lato Black',
   invert: false, gap: 3, fit: true, segments: 256,
 };
 
@@ -122,7 +122,8 @@ function layout(items, cfg, warn, info) {
 export function buildArt(design, ctx) {
   const cfg = { ...DEFAULTS, ...design };
   cfg.dims = discDims(num(cfg.diameter, 100), num(cfg.height, 10), cfg.edge);
-  cfg.safe_radius = num(design.safe_radius, cfg.dims.safeRadius);
+  cfg.side = cfg.side === 'cup' ? 'cup' : 'face';
+  cfg.safe_radius = num(design.safe_radius, cfg.side === 'cup' ? cfg.dims.cupSafe : cfg.dims.safeRadius);
   const warnings = [], notes = [];
   const warn = (m) => warnings.push(m), info = (m) => notes.push(m);
   const items = [];
@@ -135,7 +136,7 @@ export function buildArt(design, ctx) {
   layout(items, cfg, warn, info);
   let art = S.union(items.map((i) => i.placed()));
   if (cfg.invert) art = S.difference(S.circle(cfg.safe_radius), art);
-  art = S.intersection(art, S.circle(cfg.dims.faceRadius - 0.5));
+  art = S.intersection(art, S.circle(cfg.side === 'cup' ? cfg.dims.cupClip : cfg.dims.faceRadius - 0.5));
   // printability (0.4 mm nozzle)
   const A = S.area(art);
   if (A > 0) {
@@ -149,21 +150,29 @@ export function buildArt(design, ctx) {
   return { art, cfg, warnings, notes, items };
 }
 
+/** Per-object Bambu Studio settings for the 3MF: Arachne walls keep thin strokes and
+ *  small QR modules; ironing smooths the art when it is printed facing up. */
+export function printSettings(cfg) {
+  return cfg.side === 'cup' ? { wall_generator: 'arachne', ironing_type: 'top' } : { wall_generator: 'arachne' };
+}
+
 /** Stage 2: 3D parts as plain mesh data {verts: Float32Array, tris: Uint32Array}. */
 export function buildParts(art, cfg) {
   const M = S.wasm();
   const t = S.scope();
   try {
-    const depth = num(cfg.depth, 0.6);
+    const depth = num(cfg.depth, 0.8);
     if (!(depth >= 0.1 && depth <= PLATE - 0.6)) throw new Error(`Depth must be between 0.1 and ${PLATE - 0.6} mm`);
     const body = discManifold(M, cfg.dims, t, cfg.segments);
     const parts = {};
     if (!art.length) {
       parts.body = body;
     } else {
-      // the face prints on the bed: mirror X so it reads correctly when flipped
-      const cs = S.toCS(t, S.mirrorX(art));
-      const cutter = t(t(cs.extrude(depth + 1)).translate([0, 0, -1]));
+      // face side: printed on the bed, so mirror X to read correctly when flipped.
+      // cup side: the cup floor (z = PLATE) faces up while printing - no mirroring.
+      const cup = cfg.side === 'cup';
+      const cs = S.toCS(t, cup ? art : S.mirrorX(art));
+      const cutter = t(t(cs.extrude(depth + 1)).translate([0, 0, cup ? PLATE - depth : -1]));
       parts.body = t(body.subtract(cutter));
       if (cfg.mode === 'inlay') parts.art = t(body.intersect(cutter));
     }

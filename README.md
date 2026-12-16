@@ -17,8 +17,12 @@ nothing is uploaded.
   cup inside the rim. The face edge is a 45° **bevel** (default), **rounded** or **sharp**.
   Sharp gives the largest flat face for art (Ø 92 mm instead of 86 mm at 100 mm). All three
   print without supports.
-- The decorated face prints **on the bed** (smooth or textured finish). The art is
-  mirrored in the file so it reads correctly when you flip the marker.
+- **Art side:** on the flat **face**, the art prints on the bed and takes on the plate's
+  finish. It is mirrored in the file so it reads correctly when you flip the marker. Or
+  put the art **inside the cup**, on the cup floor, where it prints facing up and is
+  ironed: the best choice for QR codes when you only have a textured plate.
+- The 3MF asks Bambu Studio for **Arachne** walls (and ironing for cup-side art) as
+  per-object settings. Everything else comes from your printer and filament presets.
 
 ## Using the web app
 
@@ -50,10 +54,15 @@ MakerWorld's own servers are on its trusted list. Nothing else is uploaded. Set
 
 ## Printing tips
 
-- Layer height 0.2 mm with a 0.2 mm first layer. The default depth of 0.6 mm gives three
-  art layers. Use 0.8 mm for a light art colour on a dark body.
-- PETG can stick too well to smooth PEI. Use glue stick as a release layer, or the
-  textured plate.
+- The default depth of 0.8 mm gives four art layers at 0.2 mm, so the art colour is fully
+  opaque. For white or other light art on a dark body, try 1.0 mm.
+- Face-side art copies the plate surface. A textured plate scatters light and can stop
+  phones from reading QR codes, so print those on a smooth plate, or use cup-side art.
+- PETG can stick too well to smooth PEI. Use glue stick as a release layer.
+- Dry PETG (65 °C, 6–8 h) first: wet filament strings and blobs between letters and
+  QR modules.
+- For fine detail, 0.12–0.16 mm layers and slower top/bottom surfaces (30–50 mm/s) help.
+  The file already sets Arachne walls so thin strokes don't drop out.
 - QR codes need contrast. Use dark art on a light body, or tick *Negative* on the QR item
   when the art colour is lighter. Scan the on-screen preview before printing.
 - SVG: dark shapes become the art and white shapes cut it away, so logos with a white
@@ -72,7 +81,7 @@ python marker_gen.py examples/example.toml          # full layout, see the comme
 python marker_gen.py designs/*.json -o out/         # designs saved from the web app
 ```
 
-Options: `--mode inlay|engrave`, `--depth`, `--diameter`, `--height`, `--edge bevel|rounded|sharp`, `--font`
+Options: `--mode inlay|engrave`, `--depth`, `--diameter`, `--height`, `--edge bevel|rounded|sharp`, `--side face|cup`, `--font`
 (a bundled font name such as `"Anton"`, a system font, or a `.ttf` path), `--invert`,
 `--stl`, and `--template project.3mf`. The template option copies the printer and
 filament settings from a Bambu Studio project you saved, such as your printer with two
