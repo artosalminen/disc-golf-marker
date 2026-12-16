@@ -10,7 +10,7 @@ import { discDims, discManifold, PLATE } from './disc.js';
 import * as S from './shapes.js';
 
 export const DEFAULTS = {
-  mode: 'inlay', depth: 0.6, diameter: 100, height: 10, font: 'Lato Black',
+  mode: 'inlay', depth: 0.6, diameter: 100, height: 10, edge: 'bevel', font: 'Lato Black',
   invert: false, gap: 3, fit: true, segments: 256,
 };
 
@@ -121,7 +121,7 @@ function layout(items, cfg, warn, info) {
 /** Stage 1 (fast): artwork polygons in view coordinates. */
 export function buildArt(design, ctx) {
   const cfg = { ...DEFAULTS, ...design };
-  cfg.dims = discDims(num(cfg.diameter, 100), num(cfg.height, 10));
+  cfg.dims = discDims(num(cfg.diameter, 100), num(cfg.height, 10), cfg.edge);
   cfg.safe_radius = num(design.safe_radius, cfg.dims.safeRadius);
   const warnings = [], notes = [];
   const warn = (m) => warnings.push(m), info = (m) => notes.push(m);

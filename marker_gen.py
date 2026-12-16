@@ -47,25 +47,43 @@ FONT_DIR = HERE / "web" / "fonts"
 # ---------------------------------------------------------------------------
 # Marker body: an original parametric profile (keep in sync with
 # web/js/core/disc.js). Half cross-section in (radius, z), flat face at z = 0:
-# 2 mm face plate, rim with a 45 degree printable chamfer at the bed, straight
+# 2 mm face plate, face edge on the bed (bevel / rounded / sharp), straight
 # outer wall, tapered top and a cup inside the rim. Corners are rounded.
 # ---------------------------------------------------------------------------
 PLATE = 2.0
 
 
-def disc_dims(diameter=100.0, height=10.0):
+EDGES = ("bevel", "rounded", "sharp")
+
+
+def disc_dims(diameter=100.0, height=10.0, edge="bevel"):
+    """edge: shape of the face edge (on the bed): bevel 45 deg (default),
+    rounded (quarter circle) or sharp (square, largest face)."""
     R = diameter / 2
     H = max(height, PLATE + 3)
     rim = max(4.0, 0.06 * diameter)          # rim width
-    chamfer = min(3.0, 0.3 * H)
+    if edge not in EDGES:
+        raise SystemExit(f"edge must be one of {', '.join(EDGES)}")
+    edge_size = {"bevel": min(3.0, 0.3 * H), "rounded": min(2.5, 0.25 * H), "sharp": 0.0}[edge]
     taper = min(2.5, rim * 0.45)
-    return dict(R=R, H=H, rim=rim, chamfer=chamfer, taper=taper,
-                face_radius=R - chamfer, safe_radius=round(R - chamfer - 4.0, 1))
+    face = R - edge_size
+    return dict(R=R, H=H, rim=rim, edge=edge, edge_size=edge_size, taper=taper,
+                face_radius=face, safe_radius=round(face - 4.0, 1))
+
+
+def _face_edge_points(d):
+    R, e = d["R"], d["edge_size"]
+    if d["edge"] == "sharp":
+        return [(R, 0)]
+    if d["edge"] == "rounded":
+        return [(R - e + e * math.cos(a), e + e * math.sin(a))
+                for a in np.linspace(-math.pi / 2, 0, 13)]
+    return [(R - e, 0), (R, e)]
 
 
 def disc_profile_points(d):
-    R, H, rim, c, t = d["R"], d["H"], d["rim"], d["chamfer"], d["taper"]
-    right = [(R - c, 0), (R, c), (R, H - t), (R - t, H), (R - rim, H), (R - rim, PLATE)]
+    R, H, rim, t = d["R"], d["H"], d["rim"], d["taper"]
+    right = _face_edge_points(d) + [(R, H - t), (R - t, H), (R - rim, H), (R - rim, PLATE)]
     left = [(-x, z) for x, z in reversed(right)]
     return right + left        # counter-clockwise, symmetric about the axis
 
@@ -78,7 +96,14 @@ def disc_cross_section(d):
     # rounding erodes the thin face plate away - add it back
     w = d["R"] - d["rim"] - 0.5
     plate = CrossSection([np.array([(-w, 0), (w, 0), (w, PLATE), (-w, PLATE)], dtype=float)])
-    return cs + plate
+    cs = cs + plate
+    # ...and it rounded the rim's foot where it meets the plate: fill that notch in the face
+    f = d["face_radius"] - 1.5
+    cs = cs + CrossSection([np.array([(-f, 0), (f, 0), (f, 1.5), (-f, 1.5)], dtype=float)])
+    if d["edge"] == "sharp":   # the outer rounding softened the bed corner: square it again
+        R = d["R"]
+        cs = cs + CrossSection([np.array([(-R, 0), (R, 0), (R, 1.5), (-R, 1.5)], dtype=float)])
+    return cs
 
 
 DEFAULTS = dict(
@@ -86,6 +111,7 @@ DEFAULTS = dict(
     depth=0.6,             # mm. Inlay: 3 layers at 0.2. Engrave: recess depth
     diameter=100.0,        # marker diameter (mm)
     height=10.0,           # marker height (mm)
+    edge="bevel",          # face edge: bevel | rounded | sharp
     safe_radius=None,      # art must stay inside this radius (default: from size)
     font="Lato Black",     # bundled font name (see web/fonts), system font or .ttf path
     gap=3.0,               # vertical gap between auto-stacked items (mm)
@@ -636,11 +662,11 @@ def generate(cfg: dict, base_dir: Path, out: Path):
     if c.get("template"):
         t = Path(c["template"])
         c["template"] = str(t if t.is_absolute() else base_dir / t)
-    c["dims"] = disc_dims(float(c["diameter"]), float(c["height"]))
+    c["dims"] = disc_dims(float(c["diameter"]), float(c["height"]), c["edge"])
     if c.get("safe_radius") is None:
         c["safe_radius"] = c["dims"]["safe_radius"]
     print(f"Generating {out.name}  ({c['mode']}, depth {c['depth']} mm, "
-          f"{c['dims']['R'] * 2:g} x {c['dims']['H']:g} mm)")
+          f"{c['dims']['R'] * 2:g} x {c['dims']['H']:g} mm, {c['edge']} edge)")
     items = layout(build_items(c, base_dir), c)
     art = compose(items, c)
     check_printability(art, c)
@@ -674,6 +700,7 @@ def main(argv=None):
     ap.add_argument("--depth", type=float)
     ap.add_argument("--diameter", type=float, help="marker diameter, default 100 mm")
     ap.add_argument("--height", type=float, help="marker height, default 10 mm")
+    ap.add_argument("--edge", choices=["bevel", "rounded", "sharp"], help="face edge shape, default bevel")
     ap.add_argument("--font")
     ap.add_argument("--text-height", type=float, default=8.0, help="cap height for --text (mm)")
     ap.add_argument("--svg-width", type=float, default=35.0, help="width for --svg (mm)")
@@ -685,7 +712,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
 
     overrides = {}
-    for k in ("mode", "depth", "font", "template", "diameter", "height"):
+    for k in ("mode", "depth", "font", "template", "diameter", "height", "edge"):
         if getattr(a, k) is not None:
             overrides[k] = getattr(a, k)
     if a.invert:

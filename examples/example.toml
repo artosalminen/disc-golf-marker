@@ -8,6 +8,7 @@ mode     = "inlay"    # "inlay" = 2 colours (body = filament 1, art = filament 2
 depth    = 0.6        # inlay: 0.6 = 3 layers at 0.2 mm. engrave: 0.6-1.0 works well
 diameter = 100        # marker size
 height   = 10
+edge     = "bevel"    # face edge: "bevel" (45 deg), "rounded" or "sharp" (largest face)
 font     = "Lato Black"   # bundled: Lato Black, Lato Bold, Archivo Black, Anton, Bebas Neue,
                           # Russo One, Black Ops One, Permanent Marker, Lobster
                           # or a system font name / path to a .ttf

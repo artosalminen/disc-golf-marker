@@ -13,8 +13,10 @@ nothing is uploaded.
   (AMS, dual nozzle such as X2D/H2D, or a manual filament change).
 - **One colour (engraved):** the art is cut into the face, so it reads without a second colour.
 - **Negative:** colours the face and leaves the art in the body colour.
-- An original parametric marker shape (default 100 × 10 mm) with a 2 mm face plate,
-  a 45° chamfer that prints without supports, and a cup inside the rim.
+- An original parametric marker shape (default 100 × 10 mm) with a 2 mm face plate and a
+  cup inside the rim. The face edge is a 45° **bevel** (default), **rounded** or **sharp**.
+  Sharp gives the largest flat face for art (Ø 92 mm instead of 86 mm at 100 mm). All three
+  print without supports.
 - The decorated face prints **on the bed** (smooth or textured finish). The art is
   mirrored in the file so it reads correctly when you flip the marker.
 
@@ -73,7 +75,7 @@ python marker_gen.py examples/example.toml          # full layout, see the comme
 python marker_gen.py designs/*.json -o out/         # designs saved from the web app
 ```
 
-Options: `--mode inlay|engrave`, `--depth`, `--diameter`, `--height`, `--font`
+Options: `--mode inlay|engrave`, `--depth`, `--diameter`, `--height`, `--edge bevel|rounded|sharp`, `--font`
 (a bundled font name such as `"Anton"`, a system font, or a `.ttf` path), `--invert`,
 `--stl`, and `--template project.3mf`. The template option copies the printer and
 filament settings from a Bambu Studio project you saved, such as your printer with two

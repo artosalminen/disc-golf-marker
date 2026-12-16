@@ -19,7 +19,7 @@
     <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="15" fill="currentColor"/><circle cx="16" cy="16" r="11" fill="none" stroke="#fff" stroke-width="2"/></svg>
     <h1>Disc Golf Marker Generator</h1>
   </div>
-  <p class="tagline">Text, curved text, SVG images and QR codes &rarr; a 3MF for Bambu Studio. Everything runs in your browser and nothing is uploaded.</p>
+  <p class="tagline">Text, curved text, SVG images and QR codes &rarr; a 3MF for Bambu Studio. Everything runs in your browser.</p>
 </header>
 
 <main class="layout">
@@ -41,6 +41,13 @@
         </label>
         <label>Height (mm)
           <input id="height" type="number" min="6" max="20" step="0.5">
+        </label>
+        <label>Face edge
+          <select id="edge">
+            <option value="bevel">Bevel 45°</option>
+            <option value="rounded">Rounded</option>
+            <option value="sharp">Sharp (largest face)</option>
+          </select>
         </label>
         <label>Default font
           <select id="font" class="font-select"></select>
@@ -115,13 +122,13 @@
       </div>
       <p class="note" id="note" aria-live="polite"></p>
       <p class="hint" id="stats"></p>
-      <p class="hint">Double-click the downloaded .3mf to open it in Bambu Studio. Or <a id="openExample" href="#">open the example marker in Bambu Studio</a>; Bambu Studio asks once to confirm the download from this site.</p>
+      <p class="hint" id="bambuHint">Double-click the downloaded .3mf to open it in Bambu Studio.</p>
     </div>
   </section>
 </main>
 
 <footer class="foot">
-  <p>No cookies, no analytics, no server. Your design stays in this browser's local storage, or in a link you choose to copy and share.</p>
+  <p>No cookies, no analytics. Your design stays in this browser's local storage, or in a link you choose to copy and share. Only <em>Open in Bambu Studio</em> uploads the 3MF, to temporary storage that is deleted after about a day.</p>
   <span>Original marker design &amp; generator &middot; <a href="https://github.com/artosalminen/disc-golf-marker">source on GitHub</a> &middot; fonts under the SIL Open Font License / Apache 2.0</span>
 </footer>
 

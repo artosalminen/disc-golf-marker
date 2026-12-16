@@ -4,7 +4,7 @@ import { setWasm } from './core/shapes.js';
 import { svgToPolys, sizeSvg } from './core/svg.js';
 import { buildArt, buildParts, DEFAULTS } from './core/generate.js';
 import { build3mf, buildStl, zipFiles } from './core/export.js';
-import { UPLOAD_URL, EXAMPLE_3MF } from './config.js';
+import { UPLOAD_URL } from './config.js';
 import { canShareLinks, shareUrl, decodeDesign } from './share.js';
 
 const STORE_KEY = 'disc-golf-marker/design/v1';
@@ -230,6 +230,7 @@ function bindSettings() {
   const num = (id, key) => $(id).addEventListener('input', () => { design[key] = $(id).value === '' ? DEFAULTS[key] : +$(id).value; schedule(); });
   num('depth', 'depth'); num('diameter', 'diameter'); num('height', 'height');
   $('mode').addEventListener('change', () => { design.mode = $('mode').value; syncSettings(); schedule(); });
+  $('edge').addEventListener('change', () => { design.edge = $('edge').value; syncSettings(); schedule(); });
   $('invert').addEventListener('change', () => { design.invert = $('invert').checked; schedule(); });
   $('font').addEventListener('change', () => { design.font = $('font').value; schedule(); });
   $('colorBody').addEventListener('input', () => { design.colors[0] = $('colorBody').value; recolor(); });
@@ -238,12 +239,19 @@ function bindSettings() {
 function syncSettings() {
   $('mode').value = design.mode; $('depth').value = design.depth; $('diameter').value = design.diameter;
   $('height').value = design.height; $('invert').checked = !!design.invert;
+  $('edge').value = ['bevel', 'rounded', 'sharp'].includes(design.edge) ? design.edge : 'bevel';
   fillFontSelect($('font'), design.font, false);
   $('colorBody').value = design.colors[0]; $('colorArt').value = design.colors[1];
   $('colorArtLabel').hidden = design.mode === 'engrave';
   $('modeHint').textContent = design.mode === 'inlay'
     ? 'Two parts: body = filament 1, art = filament 2, set flush into the face.'
     : 'One filament: the art is cut into the face as a recess.';
+  const edgeHint = {
+    bevel: '45° edge around the face: hides first-layer squish, comfortable to pick up.',
+    rounded: 'Rounded edge around the face: softest feel; the lowest curve is a small overhang at the bed.',
+    sharp: 'Square edge: the flat face goes almost to the rim, giving the most room for art.',
+  }[$('edge').value];
+  $('modeHint').textContent += ' ' + edgeHint;
 }
 
 // ---------------------------------------------------------------------------
@@ -429,17 +437,25 @@ function bindDownloads() {
   for (const b of document.querySelectorAll('[data-add]')) {
     b.onclick = () => { design.item.push(NEW_ITEM[b.dataset.add]()); renderItems(); schedule(); };
   }
-  $('openExample').href = bambuLink(new URL(EXAMPLE_3MF, location.href).href);
   if (UPLOAD_URL) {
     $('openBambu').hidden = false;
+    $('bambuHint').textContent = 'Open in Bambu Studio uploads this 3MF to temporary storage (deleted after about a day) '
+      + 'so Bambu Studio can download it - the first time, Bambu Studio asks you to confirm files from this site. '
+      + 'Or download the .3mf and double-click it.';
     $('openBambu').onclick = async () => {
       const p = await freshParts();
       $('openBambu').disabled = true;
       try {
-        const res = await fetch(UPLOAD_URL, { method: 'POST', headers: { 'Content-Type': 'model/3mf' }, body: build3mf(p, fileBase()) });
-        if (!res.ok) throw new Error(res.statusText);
-        const { url } = await res.json();
-        location.href = bambuLink(url);
+        note('Uploading…', 0);
+        const res = await fetch(UPLOAD_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'model/3mf', 'X-File-Name': fileBase() },
+          body: build3mf(p, fileBase()),
+        });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok || !body.url) throw new Error(body.error || res.statusText || 'no link returned');
+        note('Opening Bambu Studio… (allow the browser to open it; Bambu Studio asks once to trust this site)', 12000);
+        location.href = bambuLink(body.url);
       } catch (err) {
         showMessages([{ cls: 'error', text: 'Upload failed: ' + err.message + ' - use Download 3MF instead.' }]);
       } finally { $('openBambu').disabled = false; }

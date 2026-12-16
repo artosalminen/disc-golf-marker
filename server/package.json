@@ -1,0 +1,13 @@
+{
+  "name": "disc-golf-marker-upload",
+  "private": true,
+  "type": "module",
+  "description": "Temporary 3MF storage for the 'Open in Bambu Studio' button of slmnn.fi/disc-golf-marker",
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@vercel/blob": "^2.9.0",
+    "@vercel/schedules": "^0.0.4"
+  }
+}
