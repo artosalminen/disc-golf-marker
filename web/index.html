@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Disc Golf Marker Generator</title>
+<meta name="description" content="Design your own 3D printable disc golf marker with text, curved text, SVG images and QR codes. Two-colour inlay or engraved, downloads a Bambu Studio 3MF.">
+<meta property="og:title" content="Disc Golf Marker Generator">
+<meta property="og:description" content="Custom 3D printable disc golf markers with text, images and QR codes - 3MF for Bambu Studio.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%231f5fbf'/%3E%3Ccircle cx='16' cy='16' r='11' fill='none' stroke='%23fff' stroke-width='2'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/three.module.js" } }
+</script>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="15" fill="currentColor"/><circle cx="16" cy="16" r="11" fill="none" stroke="#fff" stroke-width="2"/></svg>
+    <h1>Disc Golf Marker Generator</h1>
+  </div>
+  <p class="tagline">Text, curved text, SVG images and QR codes &rarr; a 3MF for Bambu Studio. Everything runs in your browser and nothing is uploaded.</p>
+</header>
+
+<main class="layout">
+  <section class="controls" aria-label="Design">
+    <div class="card">
+      <h2>Marker</h2>
+      <div class="grid">
+        <label>Style
+          <select id="mode">
+            <option value="inlay">Two colours (inlay)</option>
+            <option value="engrave">One colour (engraved)</option>
+          </select>
+        </label>
+        <label>Depth (mm)
+          <input id="depth" type="number" min="0.2" max="1.4" step="0.2">
+        </label>
+        <label>Diameter (mm)
+          <input id="diameter" type="number" min="50" max="150" step="1">
+        </label>
+        <label>Height (mm)
+          <input id="height" type="number" min="6" max="20" step="0.5">
+        </label>
+        <label>Default font
+          <select id="font" class="font-select"></select>
+        </label>
+        <label class="check"><input id="invert" type="checkbox"> Negative (colour the face, leave the art)</label>
+      </div>
+      <p class="hint" id="modeHint"></p>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Content</h2>
+        <span class="hint">Leave Y empty to stack items automatically</span>
+      </div>
+      <div id="items"></div>
+      <div class="add-row">
+        <button type="button" data-add="text">+ Text</button>
+        <button type="button" data-add="arc">+ Curved text</button>
+        <button type="button" data-add="svg">+ SVG image</button>
+        <button type="button" data-add="qr">+ QR code</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Design file</h2>
+      <div class="btn-row">
+        <button type="button" id="saveDesign">Save design (.json)</button>
+        <label class="button">Open design&hellip;<input id="loadDesign" type="file" accept=".json,application/json" hidden></label>
+        <label class="button">Add font (.ttf/.otf)&hellip;<input id="fontUpload" type="file" accept=".ttf,.otf,.woff" hidden></label>
+        <button type="button" id="resetDesign" class="ghost">Start over</button>
+      </div>
+      <p class="hint">Saved designs also work with the command-line generator in the <a href="https://github.com/artosalminen/disc-golf-marker">GitHub repository</a>.</p>
+    </div>
+
+    <details class="card help">
+      <summary><h2>Printing tips</h2></summary>
+      <ul>
+        <li>The decorated face prints <strong>on the bed</strong>; the artwork is mirrored in the file so it reads correctly when you turn the marker over.</li>
+        <li><strong>Two colours:</strong> the file has two parts. <em>marker body</em> is filament 1 and <em>marker art</em> is filament 2. Set both filament slots in Bambu Studio before slicing.</li>
+        <li>Use a 0.2&nbsp;mm first layer and 0.2&nbsp;mm layers. A depth of 0.6&nbsp;mm gives three art layers. For a light art colour on a dark body, use 0.8&nbsp;mm.</li>
+        <li>The file has no printer settings, so Bambu Studio uses the printer and filaments you have selected.</li>
+        <li>PETG can stick too well to smooth PEI. Use glue stick as a release layer, or the textured plate.</li>
+        <li>QR codes: keep modules at least ~0.8&nbsp;mm and use strong contrast (dark art on a light body, or <em>Negative</em> on the QR item when the art colour is lighter). Test with your phone on the preview.</li>
+        <li>SVGs: dark shapes become the art and white shapes cut it away, so logos with a white background work as-is. Convert text to paths first (Inkscape: Path &rarr; Object to Path).</li>
+      </ul>
+    </details>
+  </section>
+
+  <section class="preview" aria-label="Preview">
+    <div class="card sticky">
+      <div class="card-head">
+        <div class="tabs" role="tablist">
+          <button type="button" role="tab" data-view="2d" aria-selected="true">Face</button>
+          <button type="button" role="tab" data-view="3d" aria-selected="false">3D</button>
+        </div>
+        <div class="colors">
+          <label title="Body colour (preview only)"><input type="color" id="colorBody"> body</label>
+          <label title="Art colour (preview only)" id="colorArtLabel"><input type="color" id="colorArt"> art</label>
+        </div>
+      </div>
+      <div class="view-wrap">
+        <div id="view2d" class="view"></div>
+        <div id="view3d" class="view" hidden></div>
+        <div id="busy" class="busy" hidden>Building&hellip;</div>
+      </div>
+      <ul id="messages" class="messages"></ul>
+      <div class="btn-row downloads">
+        <button type="button" id="dl3mf" class="primary">Download 3MF</button>
+        <button type="button" id="dlStl">Download STL</button>
+        <button type="button" id="openBambu" hidden>Open in Bambu Studio</button>
+      </div>
+      <p class="hint" id="stats"></p>
+      <p class="hint">Double-click the downloaded .3mf to open it in Bambu Studio. Or <a id="openExample" href="#">open the example marker in Bambu Studio</a>; Bambu Studio asks once to confirm the download from this site.</p>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <span>Original marker design &amp; generator &middot; <a href="https://github.com/artosalminen/disc-golf-marker">source on GitHub</a> &middot; fonts under the SIL Open Font License / Apache 2.0</span>
+</footer>
+
+<div id="fatal" class="fatal" hidden></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

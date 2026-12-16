@@ -1,0 +1,92 @@
+# Disc golf marker generator
+
+Design your own 3D printable disc golf marker with text, curved text, SVG images
+and QR codes. You get a `.3mf` for Bambu Studio (or STL files).
+
+**Web app: <https://slmnn.fi/disc-golf-marker/>**. It runs entirely in your browser;
+nothing is uploaded.
+
+![screenshot](docs/screenshot.png)
+
+- **Two colours (inlay):** the art is a separate part on filament 2, set flush into
+  the face. The body uses filament 1. Works on any printer that can print two filaments
+  (AMS, dual nozzle such as X2D/H2D, or a manual filament change).
+- **One colour (engraved):** the art is cut into the face, so it reads without a second colour.
+- **Negative:** colours the face and leaves the art in the body colour.
+- An original parametric marker shape (default 100 × 10 mm) with a 2 mm face plate,
+  a 45° chamfer that prints without supports, and a cup inside the rim.
+- The decorated face prints **on the bed** (smooth or textured finish). The art is
+  mirrored in the file so it reads correctly when you flip the marker.
+
+## Using the web app
+
+1. Pick the style and size, then add items: **Text**, **Curved text** (top or bottom edge),
+   **SVG image** and **QR code**.
+2. Leave *Y* empty to stack items automatically. Anything too big is shrunk to fit.
+   Details thinner than 0.4 mm and QR modules smaller than 0.8 mm get a warning.
+3. **Download 3MF** and double-click it to open it in Bambu Studio. It loads as one object
+   with two parts, *marker body* (filament 1) and *marker art* (filament 2), and uses your
+   currently selected printer and filament presets.
+4. **Save design** stores a `.json` file. It includes embedded SVGs and opens again in the
+   web app or in the Python tool below.
+
+### "Open in Bambu Studio"
+
+Bambu Studio registers the same link format that MakerWorld uses:
+`bambustudio://open?file=<url-encoded https URL of a .3mf>` (on macOS:
+`bambustudioopen://<url>`). Bambu Studio then downloads the file itself. Files that
+aren't on MakerWorld's own servers get a one-time "not from a trusted site" confirmation.
+
+Because Bambu Studio has to download the file, it must be on the internet. A static site
+can't host a file that was just generated in your browser. So the page opens the
+**hosted example** this way, and custom designs are downloaded. To enable one-click opening
+of custom designs, set `UPLOAD_URL` in [`web/js/config.js`](web/js/config.js) to a small
+upload service (for example a Cloudflare Worker with R2) that accepts the 3MF and returns
+`{"url": "https://..."}`.
+
+## Printing tips
+
+- Layer height 0.2 mm with a 0.2 mm first layer. The default depth of 0.6 mm gives three
+  art layers. Use 0.8 mm for a light art colour on a dark body.
+- PETG can stick too well to smooth PEI. Use glue stick as a release layer, or the
+  textured plate.
+- QR codes need contrast. Use dark art on a light body, or tick *Negative* on the QR item
+  when the art colour is lighter. Scan the on-screen preview before printing.
+- SVG: dark shapes become the art and white shapes cut it away, so logos with a white
+  background work as-is. Convert text to paths first (Inkscape: *Path → Object to Path*).
+  Gradients, bitmaps and masks are ignored.
+
+## Command-line generator (Python)
+
+The same generator as a script, for batches and automation. It supports text, curved text
+and SVG items. QR codes are web only: the Python tool skips QR items in saved designs.
+
+```
+pip install -r requirements.txt
+python marker_gen.py --text "slmnn.fi" --svg logo.svg --arc-bottom "slmnn.fi/disc-golf-marker" -o marker.3mf
+python marker_gen.py examples/example.toml          # full layout, see the comments in the file
+python marker_gen.py designs/*.json -o out/         # designs saved from the web app
+```
+
+Options: `--mode inlay|engrave`, `--depth`, `--diameter`, `--height`, `--font`
+(a bundled font name such as `"Anton"`, a system font, or a `.ttf` path), `--invert`,
+`--stl`, and `--template project.3mf`. The template option copies the printer and
+filament settings from a Bambu Studio project you saved, such as your printer with two
+PETG spools. Every run also writes a PNG preview.
+
+## Repository layout
+
+| Path | What |
+|---|---|
+| `web/` | The static site (published to GitHub Pages by `.github/workflows/pages.yml`) |
+| `web/js/core/` | Generator: disc shape, text/curved text/QR/SVG shapes, layout, 3MF/STL export |
+| `web/vendor/`, `web/fonts/` | Third-party libraries and open-licence fonts, see [`web/vendor/README.md`](web/vendor/README.md) |
+| `marker_gen.py`, `svg_shapes.py` | Python generator (shares the disc shape and layout rules with `web/js/core`) |
+| `examples/` | Example TOML design and SVG |
+| `tools/core-test.mjs` | Headless Node check of the web generator: `node tools/core-test.mjs out.3mf` |
+
+To run the site locally: `python -m http.server -d web 8000`, then open <http://localhost:8000>.
+
+## Licence
+
+MIT (see `LICENSE`). Bundled libraries and fonts keep their own licences.

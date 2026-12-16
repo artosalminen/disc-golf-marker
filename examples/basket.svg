@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 120">
+  <!-- simple disc golf basket icon, drawn for this generator (public domain) -->
+  <rect width="100" height="120" fill="#ffffff"/>
+  <g fill="#000">
+    <!-- chain ring band -->
+    <rect x="18" y="8" width="64" height="8" rx="3"/>
+    <!-- chains: hang from the band and sag down before swinging in to the pole -->
+    <g fill="none" stroke="#000" stroke-width="3" stroke-linecap="round">
+      <path d="M24 16 Q27 58 46 62"/>
+      <path d="M76 16 Q73 58 54 62"/>
+      <path d="M37 16 Q38 56 47 62"/>
+      <path d="M63 16 Q62 56 53 62"/>
+    </g>
+    <!-- basket -->
+    <path d="M12 62 H88 L80 84 H20 Z"/>
+    <rect x="26" y="68" width="48" height="4" fill="#fff"/>
+    <!-- pole and foot -->
+    <rect x="46" y="16" width="8" height="96"/>
+    <rect x="30" y="108" width="40" height="6" rx="3"/>
+  </g>
+</svg>

@@ -1,0 +1,462 @@
+import Module from '../vendor/manifold/manifold.js';
+import * as opentype from '../vendor/opentype/opentype.mjs';
+import { setWasm } from './core/shapes.js';
+import { svgToPolys, sizeSvg } from './core/svg.js';
+import { buildArt, buildParts, DEFAULTS } from './core/generate.js';
+import { build3mf, buildStl, zipFiles } from './core/export.js';
+import { UPLOAD_URL, EXAMPLE_3MF } from './config.js';
+
+const STORE_KEY = 'disc-golf-marker/design/v1';
+const FONT_FILES = {
+  'Lato Black': 'Lato-Black.ttf',
+  'Lato Bold': 'Lato-Bold.ttf',
+  'Archivo Black': 'ArchivoBlack-Regular.ttf',
+  'Anton': 'Anton-Regular.ttf',
+  'Bebas Neue': 'BebasNeue-Regular.ttf',
+  'Russo One': 'RussoOne-Regular.ttf',
+  'Black Ops One': 'BlackOpsOne-Regular.ttf',
+  'Permanent Marker': 'PermanentMarker-Regular.ttf',
+  'Lobster': 'Lobster-Regular.ttf',
+};
+const SITE = 'slmnn.fi/disc-golf-marker';
+
+const $ = (id) => document.getElementById(id);
+const fonts = {};          // name -> opentype.Font
+const fontLoads = {};      // name -> Promise
+const svgCache = new Map();
+let design;
+let preview3d = null;
+let current = null;        // last buildArt result
+let parts = null;          // last parts
+let partsToken = -1;
+let buildToken = 0;
+
+// ---------------------------------------------------------------------------
+// design state
+// ---------------------------------------------------------------------------
+async function defaultDesign() {
+  let svg = '';
+  try { svg = await (await fetch('files/basket.svg')).text(); } catch { /* offline */ }
+  return {
+    ...DEFAULTS, colors: ['#1f5fbf', '#ffffff'],
+    item: [
+      { type: 'arc', text: 'DISC GOLF', side: 'top', height: 6, spacing: 0.6 },
+      ...(svg ? [{ type: 'svg', file: 'basket.svg', svg, height: 36 }] : []),
+      { type: 'arc', text: SITE, side: 'bottom', height: 4.5 },
+    ],
+  };
+}
+
+function normalise(d) {
+  const out = { ...DEFAULTS, colors: ['#1f5fbf', '#ffffff'], ...d };
+  out.item = Array.isArray(d.item) ? d.item.filter((i) => i && typeof i === 'object') : [];
+  delete out.segments;
+  return out;
+}
+
+function save() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(cleanDesign())); } catch { /* quota or private mode */ }
+}
+function cleanDesign() {
+  return { ...design, segments: undefined, item: design.item.map((i) => Object.fromEntries(Object.entries(i).filter(([k]) => !k.startsWith('_')))) };
+}
+
+// ---------------------------------------------------------------------------
+// fonts
+// ---------------------------------------------------------------------------
+function loadFont(name) {
+  if (fonts[name]) return Promise.resolve(fonts[name]);
+  if (!FONT_FILES[name]) return Promise.resolve(null);
+  fontLoads[name] ||= fetch('fonts/' + FONT_FILES[name])
+    .then((r) => { if (!r.ok) throw new Error(r.statusText); return r.arrayBuffer(); })
+    .then((buf) => (fonts[name] = opentype.parse(buf)));
+  return fontLoads[name];
+}
+async function ensureFonts() {
+  const names = new Set([design.font, ...design.item.map((i) => i.font).filter(Boolean)]);
+  const missing = [];
+  await Promise.all([...names].map(async (n) => {
+    try { if (!(await loadFont(n))) missing.push(n); } catch { missing.push(n); }
+  }));
+  if (!Object.keys(fonts).length) await loadFont('Lato Black');
+  return missing;
+}
+function fontNames() { return [...new Set([...Object.keys(FONT_FILES), ...Object.keys(fonts)])]; }
+
+function fillFontSelect(sel, value, withDefault) {
+  sel.replaceChildren();
+  if (withDefault) sel.append(new Option('(default font)', ''));
+  for (const n of fontNames()) sel.append(new Option(n, n));
+  if (value && !fontNames().includes(value)) sel.append(new Option(value + ' (not loaded)', value));
+  sel.value = value || '';
+}
+
+// ---------------------------------------------------------------------------
+// item editor
+// ---------------------------------------------------------------------------
+const TYPE_LABEL = { text: 'Text', arc: 'Curved text', svg: 'SVG image', qr: 'QR code' };
+const POS = [['x', 'num', 'X (mm)', { step: 0.5 }], ['y', 'num', 'Y (mm)', { step: 0.5, placeholder: 'auto' }], ['rotate', 'num', 'Rotate (°)', { step: 5 }]];
+const FIELDS = {
+  text: [['text', 'area', 'Text (Enter = new line)'], ['height', 'num', 'Letter height (mm)', { step: 0.5, min: 1 }],
+    ['font', 'font', 'Font'], ['spacing', 'num', 'Letter spacing (mm)', { step: 0.1 }],
+    ['align', 'sel', 'Align', { options: ['center', 'left', 'right'] }], ...POS],
+  arc: [['text', 'line', 'Text'], ['side', 'sel', 'Position', { options: ['top', 'bottom'] }],
+    ['height', 'num', 'Letter height (mm)', { step: 0.5, min: 1 }], ['font', 'font', 'Font'],
+    ['spacing', 'num', 'Letter spacing (mm)', { step: 0.1 }], ['radius', 'num', 'Radius (mm)', { step: 0.5, placeholder: 'auto' }]],
+  svg: [['svg', 'file', 'SVG file'], ['width', 'num', 'Width (mm)', { step: 1, placeholder: 'auto' }],
+    ['height', 'num', 'Height (mm)', { step: 1, placeholder: 'auto' }],
+    ['light_fill', 'sel', 'White areas', { options: [['erase', 'cut away'], ['ignore', 'ignore'], ['fill', 'print']] }], ...POS],
+  qr: [['content', 'area', 'Content (URL, phone, text)'], ['size', 'num', 'Size (mm)', { step: 1, min: 10 }],
+    ['ecl', 'sel', 'Error correction', { options: [['L', 'L (7%)'], ['M', 'M (15%)'], ['Q', 'Q (25%)'], ['H', 'H (30%)']] }],
+    ['negative', 'check', 'Negative (use when art colour is lighter than body)'], ...POS],
+};
+const NEW_ITEM = {
+  text: () => ({ type: 'text', text: SITE, height: 6 }),
+  arc: () => ({ type: 'arc', text: SITE, side: 'bottom', height: 4.5 }),
+  svg: () => ({ type: 'svg', file: '', svg: '', width: 30 }),
+  qr: () => ({ type: 'qr', content: 'https://' + SITE + '/', size: 30, ecl: 'M' }),
+};
+
+function renderItems() {
+  const box = $('items');
+  box.replaceChildren();
+  design.item.forEach((spec, idx) => box.append(itemCard(spec, idx)));
+  if (!design.item.length) {
+    const p = document.createElement('p');
+    p.className = 'hint';
+    p.textContent = 'Add text, curved text, an SVG image or a QR code below.';
+    box.append(p);
+  }
+}
+
+function itemCard(spec, idx) {
+  const card = document.createElement('div');
+  card.className = 'item';
+  const head = document.createElement('div');
+  head.className = 'item-head';
+  const title = document.createElement('strong');
+  title.textContent = `${idx + 1}. ${TYPE_LABEL[spec.type] || spec.type}`;
+  head.append(title);
+  const btn = (label, aria, fn, disabled) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = label; b.title = aria; b.setAttribute('aria-label', aria); b.disabled = !!disabled;
+    b.onclick = fn; head.append(b);
+  };
+  btn('↑', 'Move up', () => move(idx, -1), idx === 0);
+  btn('↓', 'Move down', () => move(idx, 1), idx === design.item.length - 1);
+  btn('✕', 'Remove', () => { design.item.splice(idx, 1); renderItems(); schedule(); });
+  card.append(head);
+
+  const grid = document.createElement('div');
+  grid.className = 'grid';
+  for (const [key, kind, label, opt = {}] of FIELDS[spec.type] || []) {
+    const lab = document.createElement('label');
+    let input;
+    if (kind === 'area') {
+      input = document.createElement('textarea');
+      input.rows = 2; input.value = spec[key] ?? '';
+      lab.className = 'wide';
+    } else if (kind === 'line') {
+      input = document.createElement('input'); input.type = 'text'; input.value = spec[key] ?? '';
+      lab.className = 'wide';
+    } else if (kind === 'num') {
+      input = document.createElement('input'); input.type = 'number';
+      for (const a of ['step', 'min', 'max', 'placeholder']) if (opt[a] !== undefined) input[a] = opt[a];
+      input.value = spec[key] ?? '';
+    } else if (kind === 'sel') {
+      input = document.createElement('select');
+      for (const o of opt.options) { const [v, t] = Array.isArray(o) ? o : [o, o]; input.append(new Option(t, v)); }
+      input.value = spec[key] ?? (Array.isArray(opt.options[0]) ? opt.options[0][0] : opt.options[0]);
+    } else if (kind === 'font') {
+      input = document.createElement('select');
+      input.className = 'font-select-item';
+      fillFontSelect(input, spec.font || '', true);
+    } else if (kind === 'check') {
+      input = document.createElement('input'); input.type = 'checkbox'; input.checked = !!spec[key];
+      lab.className = 'check';
+    } else if (kind === 'file') {
+      input = document.createElement('input'); input.type = 'file'; input.accept = '.svg,image/svg+xml';
+      lab.className = 'wide';
+      const name = document.createElement('span');
+      name.className = 'info';
+      name.textContent = spec.file ? `Loaded: ${spec.file}` : 'Choose an SVG file';
+      input.onchange = async () => {
+        const f = input.files[0];
+        if (!f) return;
+        spec.svg = await f.text(); spec.file = f.name;
+        name.textContent = `Loaded: ${f.name}`;
+        schedule();
+      };
+      lab.append(label, input, name);
+      grid.append(lab);
+      continue;
+    }
+    if (kind !== 'file') {
+      const ev = kind === 'sel' || kind === 'font' || kind === 'check' ? 'change' : 'input';
+      input.addEventListener(ev, () => {
+        if (kind === 'num') spec[key] = input.value === '' ? '' : +input.value;
+        else if (kind === 'check') spec[key] = input.checked;
+        else spec[key] = input.value;
+        if (kind === 'font' && !spec[key]) delete spec.font;
+        schedule();
+      });
+    }
+    if (kind === 'check') lab.append(input, label); else lab.append(label, input);
+    grid.append(lab);
+  }
+  if (spec.type === 'qr') {
+    const info = document.createElement('div');
+    info.className = 'info';
+    info.dataset.qrInfo = idx;
+    info.textContent = spec._qrInfo || '';
+    grid.append(info);
+  }
+  card.append(grid);
+  return card;
+}
+
+function move(idx, d) {
+  const j = idx + d;
+  if (j < 0 || j >= design.item.length) return;
+  [design.item[idx], design.item[j]] = [design.item[j], design.item[idx]];
+  renderItems(); schedule();
+}
+
+// ---------------------------------------------------------------------------
+// global settings
+// ---------------------------------------------------------------------------
+function bindSettings() {
+  const num = (id, key) => $(id).addEventListener('input', () => { design[key] = $(id).value === '' ? DEFAULTS[key] : +$(id).value; schedule(); });
+  num('depth', 'depth'); num('diameter', 'diameter'); num('height', 'height');
+  $('mode').addEventListener('change', () => { design.mode = $('mode').value; syncSettings(); schedule(); });
+  $('invert').addEventListener('change', () => { design.invert = $('invert').checked; schedule(); });
+  $('font').addEventListener('change', () => { design.font = $('font').value; schedule(); });
+  $('colorBody').addEventListener('input', () => { design.colors[0] = $('colorBody').value; recolor(); });
+  $('colorArt').addEventListener('input', () => { design.colors[1] = $('colorArt').value; recolor(); });
+}
+function syncSettings() {
+  $('mode').value = design.mode; $('depth').value = design.depth; $('diameter').value = design.diameter;
+  $('height').value = design.height; $('invert').checked = !!design.invert;
+  fillFontSelect($('font'), design.font, false);
+  $('colorBody').value = design.colors[0]; $('colorArt').value = design.colors[1];
+  $('colorArtLabel').hidden = design.mode === 'engrave';
+  $('modeHint').textContent = design.mode === 'inlay'
+    ? 'Two parts: body = filament 1, art = filament 2, set flush into the face.'
+    : 'One filament: the art is cut into the face as a recess.';
+}
+
+// ---------------------------------------------------------------------------
+// build + preview
+// ---------------------------------------------------------------------------
+let timer = null;
+function schedule() { save(); clearTimeout(timer); timer = setTimeout(rebuild, 250); }
+
+const ctx = {
+  fonts,
+  sizeSvg,
+  svgPolys(spec) {
+    if (!spec.svg) return null;
+    const key = (spec.light_fill || 'erase') + '|' + spec.svg;
+    if (!svgCache.has(key)) {
+      try { svgCache.set(key, { polys: svgToPolys(spec.svg, spec.light_fill || 'erase') }); } catch (e) { svgCache.set(key, { error: e.message }); }
+      if (svgCache.size > 20) svgCache.delete(svgCache.keys().next().value);
+    }
+    const r = svgCache.get(key);
+    if (r.error) throw new Error(`${spec.file || 'SVG'}: ${r.error}`);
+    return r.polys;
+  },
+};
+
+async function rebuild() {
+  const token = ++buildToken;
+  const missing = await ensureFonts();
+  if (token !== buildToken) return;
+  let r;
+  try {
+    r = buildArt(design, ctx);
+  } catch (e) {
+    showMessages([{ cls: 'error', text: e.message }]);
+    return;
+  }
+  for (const m of missing) r.warnings.unshift(`Font "${m}" is not available here - using the default font (add it with "Add font")`);
+  current = r;
+  for (const el of document.querySelectorAll('[data-qr-info]')) el.textContent = design.item[+el.dataset.qrInfo]?._qrInfo || '';
+  draw2d(r);
+  showMessages([...r.warnings.map((t) => ({ cls: 'warn', text: t })), ...r.notes.map((t) => ({ cls: '', text: t }))]);
+  $('busy').hidden = false;
+  setTimeout(() => {
+    if (token !== buildToken) return;
+    if (partsToken === token) { $('busy').hidden = true; return; } // already built for a download
+    try {
+      parts = buildParts(r.art, r.cfg);
+      partsToken = token;
+      if (preview3d) preview3d.setParts(parts, colors(), r.cfg.dims.R);
+      const vol = (k) => (parts[k] ? (parts[k].volume / 1000).toFixed(1) + ' cm³' : '');
+      $('stats').textContent = `${r.cfg.dims.R * 2} × ${r.cfg.dims.H} mm · body ${vol('body')}${parts.art ? ' · art ' + vol('art') : ''} · art stays inside Ø ${(r.cfg.safe_radius * 2).toFixed(0)} mm`;
+    } catch (e) {
+      showMessages([{ cls: 'error', text: '3D build failed: ' + e.message }]);
+    } finally {
+      if (token === buildToken) $('busy').hidden = true;
+    }
+  }, 20);
+}
+
+function colors() {
+  const body = design.colors[0];
+  return { body, art: design.mode === 'engrave' ? shade(body, 0.6) : design.colors[1] };
+}
+function shade(hex, k) {
+  const n = parseInt(hex.slice(1), 16);
+  const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => Math.round(v * k));
+  return '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
+}
+const safeColor = (c) => (/^#[0-9a-f]{6}$/i.test(c) ? c : '#888888');
+
+function draw2d(r) {
+  const R = r.cfg.dims.R, F = r.cfg.dims.faceRadius, s = r.cfg.safe_radius;
+  const c = colors();
+  const d = r.art.map((ring) => 'M' + ring.map(([x, y]) => `${x.toFixed(3)} ${(-y).toFixed(3)}`).join('L') + 'Z').join('');
+  const m = R + 2;
+  $('view2d').innerHTML = `<svg viewBox="${-m} ${-m} ${2 * m} ${2 * m}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Marker face preview">
+    <circle r="${R}" fill="${safeColor(shade(c.body, 0.8))}"/>
+    <circle r="${F}" fill="${safeColor(c.body)}"/>
+    <circle r="${s}" fill="none" stroke="#0004" stroke-width="0.25" stroke-dasharray="1.2 1.2"/>
+    <path d="${d}" fill="${safeColor(c.art)}" fill-rule="evenodd"/>
+  </svg>`;
+}
+
+function recolor() {
+  save();
+  if (current) draw2d(current);
+  if (preview3d) preview3d.setColors(colors());
+}
+
+function showMessages(list) {
+  const ul = $('messages');
+  ul.replaceChildren(...list.map(({ cls, text }) => { const li = document.createElement('li'); li.className = cls; li.textContent = text; return li; }));
+}
+
+// ---------------------------------------------------------------------------
+// downloads
+// ---------------------------------------------------------------------------
+function fileBase() {
+  const first = design.item.find((i) => (i.type === 'text' || i.type === 'arc') && i.text);
+  const slug = (first ? first.text : 'disc-golf-marker').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+  return 'marker-' + (slug || 'custom');
+}
+function download(bytes, name, type) {
+  const url = URL.createObjectURL(new Blob([bytes], { type }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+async function freshParts() {
+  clearTimeout(timer);
+  if (partsToken !== buildToken || !parts) {
+    await rebuild();
+    if (partsToken !== buildToken) { parts = buildParts(current.art, current.cfg); partsToken = buildToken; }
+  }
+  return parts;
+}
+function bambuLink(url) {
+  const mac = /Mac/i.test(navigator.platform || '') && !/iPhone|iPad/i.test(navigator.userAgent);
+  return mac ? 'bambustudioopen://' + encodeURIComponent(url) : 'bambustudio://open?file=' + encodeURIComponent(url);
+}
+
+function bindDownloads() {
+  $('dl3mf').onclick = async () => { const p = await freshParts(); download(build3mf(p, fileBase()), fileBase() + '.3mf', 'model/3mf'); };
+  $('dlStl').onclick = async () => {
+    const p = await freshParts();
+    const files = {};
+    for (const [k, m] of Object.entries(p)) files[`${fileBase()}-${k}.stl`] = buildStl(m);
+    download(zipFiles(files), fileBase() + '-stl.zip', 'application/zip');
+  };
+  $('saveDesign').onclick = () => download(JSON.stringify(cleanDesign(), null, 2), fileBase() + '.json', 'application/json');
+  $('loadDesign').onchange = async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    try {
+      const d = JSON.parse(await f.text());
+      if (!d || !Array.isArray(d.item)) throw new Error('not a marker design file');
+      design = normalise(d);
+      syncSettings(); renderItems(); schedule();
+    } catch (err) { showMessages([{ cls: 'error', text: `Could not open ${f.name}: ${err.message}` }]); }
+    e.target.value = '';
+  };
+  $('fontUpload').onchange = async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    try {
+      const font = opentype.parse(await f.arrayBuffer());
+      const name = (font.names.fullName && (font.names.fullName.en || Object.values(font.names.fullName)[0])) || f.name.replace(/\.\w+$/, '');
+      fonts[name] = font;
+      design.font = name;
+      syncSettings(); renderItems(); schedule();
+    } catch (err) { showMessages([{ cls: 'error', text: `Could not read font ${f.name}: ${err.message}` }]); }
+    e.target.value = '';
+  };
+  $('resetDesign').onclick = async () => {
+    if (!confirm('Start over with the example design? Your current design will be replaced.')) return;
+    design = await defaultDesign(); syncSettings(); renderItems(); schedule();
+  };
+  for (const b of document.querySelectorAll('[data-add]')) {
+    b.onclick = () => { design.item.push(NEW_ITEM[b.dataset.add]()); renderItems(); schedule(); };
+  }
+  $('openExample').href = bambuLink(new URL(EXAMPLE_3MF, location.href).href);
+  if (UPLOAD_URL) {
+    $('openBambu').hidden = false;
+    $('openBambu').onclick = async () => {
+      const p = await freshParts();
+      $('openBambu').disabled = true;
+      try {
+        const res = await fetch(UPLOAD_URL, { method: 'POST', headers: { 'Content-Type': 'model/3mf' }, body: build3mf(p, fileBase()) });
+        if (!res.ok) throw new Error(res.statusText);
+        const { url } = await res.json();
+        location.href = bambuLink(url);
+      } catch (err) {
+        showMessages([{ cls: 'error', text: 'Upload failed: ' + err.message + ' - use Download 3MF instead.' }]);
+      } finally { $('openBambu').disabled = false; }
+    };
+  }
+}
+
+function bindTabs() {
+  for (const b of document.querySelectorAll('[data-view]')) {
+    b.onclick = async () => {
+      for (const o of document.querySelectorAll('[data-view]')) o.setAttribute('aria-selected', String(o === b));
+      const is3d = b.dataset.view === '3d';
+      $('view2d').hidden = is3d; $('view3d').hidden = !is3d;
+      if (is3d && !preview3d) {
+        const { Preview3D } = await import('./preview3d.js');
+        preview3d = new Preview3D($('view3d'));
+        if (parts && current) preview3d.setParts(parts, colors(), current.cfg.dims.R);
+      }
+      if (preview3d) preview3d.resize();
+    };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// start
+// ---------------------------------------------------------------------------
+async function main() {
+  try {
+    const wasm = await Module();
+    wasm.setup();
+    setWasm(wasm);
+  } catch (e) {
+    $('fatal').hidden = false;
+    $('fatal').textContent = 'Could not start the geometry engine (WebAssembly): ' + e.message;
+    return;
+  }
+  let stored = null;
+  try { stored = JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); } catch { /* ignore */ }
+  design = stored && Array.isArray(stored.item) ? normalise(stored) : await defaultDesign();
+  await loadFont(design.font).catch(() => loadFont('Lato Black'));
+  bindSettings(); bindDownloads(); bindTabs();
+  syncSettings(); renderItems();
+  await rebuild();
+  if (location.hash === '#3d') document.querySelector('[data-view="3d"]').click();
+  document.body.dataset.ready = '1';
+}
+main();

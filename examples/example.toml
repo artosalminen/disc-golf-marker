@@ -1,0 +1,44 @@
+# Disc golf marker design. Run:  python marker_gen.py examples/example.toml
+# Web version: https://slmnn.fi/disc-golf-marker/  (designs saved there as .json also work here)
+# All sizes in millimetres. Coordinates: (0,0) = centre of the face, +y = up,
+# as you see the finished marker (the generator mirrors it for printing).
+
+mode     = "inlay"    # "inlay" = 2 colours (body = filament 1, art = filament 2)
+                      # "engrave" = 1 colour, art cut into the face
+depth    = 0.6        # inlay: 0.6 = 3 layers at 0.2 mm. engrave: 0.6-1.0 works well
+diameter = 100        # marker size
+height   = 10
+font     = "Lato Black"   # bundled: Lato Black, Lato Bold, Archivo Black, Anton, Bebas Neue,
+                          # Russo One, Black Ops One, Permanent Marker, Lobster
+                          # or a system font name / path to a .ttf
+output   = "example_marker.3mf"
+# safe_radius = 43              # keep art inside this radius (default from size)
+# invert = true                 # negative: face coloured, art left in body colour
+# template = "my_x2d_petg.3mf"  # copy printer/filament settings from a project you saved
+# stl = true                    # also write STL files
+colors = ["#1f5fbf", "#ffffff"] # preview PNG only: body, art
+
+[[item]]
+type   = "arc"        # text curved along the edge
+text   = "DISC GOLF"
+side   = "top"
+height = 6            # height of capital letters
+spacing = 0.6         # extra space between letters
+
+[[item]]
+type   = "svg"
+file   = "basket.svg"
+height = 34           # or width = ...
+y      = 5            # leave y out to stack items automatically
+
+[[item]]
+type   = "text"
+text   = "MARKER"
+height = 7
+y      = -19
+
+[[item]]
+type   = "arc"
+text   = "slmnn.fi/disc-golf-marker"
+side   = "bottom"
+height = 4.5
