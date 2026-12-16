@@ -39,17 +39,14 @@ nothing is uploaded.
 
 ### "Open in Bambu Studio"
 
-Bambu Studio registers the same link format that MakerWorld uses:
-`bambustudio://open?file=<url-encoded https URL of a .3mf>` (on macOS:
-`bambustudioopen://<url>`). Bambu Studio then downloads the file itself. Files that
-aren't on MakerWorld's own servers get a one-time "not from a trusted site" confirmation.
-
-Because Bambu Studio has to download the file, it must be on the internet. A static site
-can't host a file that was just generated in your browser. So the page opens the
-**hosted example** this way, and custom designs are downloaded. To enable one-click opening
-of custom designs, set `UPLOAD_URL` in [`web/js/config.js`](web/js/config.js) to a small
-upload service (for example a Cloudflare Worker with R2) that accepts the 3MF and returns
-`{"url": "https://..."}`.
+The button opens the design you're editing straight in Bambu Studio, using the same link
+format as MakerWorld: `bambustudio://open?file=<url-encoded https URL of a .3mf>` (on macOS:
+`bambustudioopen://<url>`). Bambu Studio downloads the file itself, so the page first
+uploads the 3MF to temporary storage. The service in [`server/`](server/) runs on Vercel
+and stores the file in Vercel Blob under a random name. Files are deleted after about a day.
+The first time, Bambu Studio asks you to confirm files from this site, because only
+MakerWorld's own servers are on its trusted list. Nothing else is uploaded. Set
+`UPLOAD_URL` in [`web/js/config.js`](web/js/config.js) to `''` to turn the button off.
 
 ## Printing tips
 
@@ -90,6 +87,7 @@ PETG spools. Every run also writes a PNG preview.
 | `web/vendor/`, `web/fonts/` | Third-party libraries and open-licence fonts, see [`web/vendor/README.md`](web/vendor/README.md) |
 | `marker_gen.py`, `svg_shapes.py` | Python generator (shares the disc shape and layout rules with `web/js/core`) |
 | `examples/` | Example TOML design and SVG |
+| `server/` | Vercel upload service for "Open in Bambu Studio" (deploy with the Vercel CLI from that folder) |
 | `tools/core-test.mjs` | Headless Node check of the web generator: `node tools/core-test.mjs out.3mf` |
 
 To run the site locally: `python -m http.server -d web 8000`, then open <http://localhost:8000>.

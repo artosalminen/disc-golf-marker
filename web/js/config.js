@@ -7,4 +7,4 @@
 // POST <3mf bytes> (Content-Type: model/3mf) and answers {"url": "https://..."}
 // The service in server/ (Vercel function + Vercel Blob, files kept ~1 day).
 // Left empty, the button is hidden and users download the file instead.
-export const UPLOAD_URL = '';
+export const UPLOAD_URL = 'https://disc-golf-marker-upload.vercel.app/api/upload';
