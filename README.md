@@ -17,10 +17,11 @@ nothing is uploaded.
   cup inside the rim. The face edge is a 45° **bevel** (default), **rounded** or **sharp**.
   Sharp gives the largest flat face for art (Ø 92 mm instead of 86 mm at 100 mm). All three
   print without supports.
-- **Art side:** on the flat **face**, the art prints on the bed and takes on the plate's
-  finish. It is mirrored in the file so it reads correctly when you flip the marker. Or
-  put the art **inside the cup**, on the cup floor, where it prints facing up and is
-  ironed: the best choice for QR codes when you only have a textured plate.
+- **Two sides:** each item has a *Side*. On the flat **face**, it prints on the bed and
+  takes on the plate's finish; it is mirrored in the file so it reads correctly when you
+  flip the marker. **Cup** items go on the floor inside the cup, where they print facing up
+  and are ironed. QR codes go in the cup by default, so they scan well even when printed
+  on a textured plate. The preview has *Face* and *Cup* tabs.
 - The 3MF asks Bambu Studio for **Arachne** walls (and ironing for cup-side art) as
   per-object settings. Everything else comes from your printer and filament presets.
 
@@ -29,7 +30,7 @@ nothing is uploaded.
 1. Pick the style and size, then add items: **Text**, **Curved text** (top or bottom edge),
    **SVG image** and **QR code**.
 2. Leave *Y* empty to stack items automatically. Anything too big is shrunk to fit.
-   Details thinner than 0.4 mm and QR modules smaller than 0.8 mm get a warning.
+   Details thinner than 0.4 mm, letters under 4 mm and QR modules smaller than 0.8 mm get a warning.
 3. **Download 3MF** and double-click it to open it in Bambu Studio. It loads as one object
    with two parts, *marker body* (filament 1) and *marker art* (filament 2), and uses your
    currently selected printer and filament presets.
@@ -81,7 +82,7 @@ python marker_gen.py examples/example.toml          # full layout, see the comme
 python marker_gen.py designs/*.json -o out/         # designs saved from the web app
 ```
 
-Options: `--mode inlay|engrave`, `--depth`, `--diameter`, `--height`, `--edge bevel|rounded|sharp`, `--side face|cup`, `--font`
+Options: `--mode inlay|engrave`, `--depth`, `--diameter`, `--height`, `--edge bevel|rounded|sharp`, `--side face|cup` (default side; per item `on = "cup"`), `--font`
 (a bundled font name such as `"Anton"`, a system font, or a `.ttf` path), `--invert`,
 `--stl`, and `--template project.3mf`. The template option copies the printer and
 filament settings from a Bambu Studio project you saved, such as your printer with two

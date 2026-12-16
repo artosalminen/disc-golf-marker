@@ -49,12 +49,6 @@
             <option value="sharp">Sharp (largest face)</option>
           </select>
         </label>
-        <label>Art side
-          <select id="side">
-            <option value="face">Face (on the bed)</option>
-            <option value="cup">Cup (face up)</option>
-          </select>
-        </label>
         <label>Default font
           <select id="font" class="font-select"></select>
         </label>
@@ -91,7 +85,8 @@
     <details class="card help">
       <summary><h2>Printing tips</h2></summary>
       <ul>
-        <li><strong>Art side:</strong> on the flat face, the art prints <strong>on the bed</strong> (mirrored in the file so it reads correctly when you turn the marker over) and copies the plate's surface. A textured plate scatters light and can make QR codes hard to scan, so use a smooth plate. <em>Inside the cup</em> prints the art facing up, with ironing, on any plate.</li>
+        <li><strong>Side:</strong> each item goes on the flat <em>face</em> or in the <em>cup</em>. Face art prints <strong>on the bed</strong> (mirrored in the file so it reads correctly when you turn the marker over) and copies the plate's surface. A textured plate scatters light and can make QR codes hard to scan, so QR codes go in the cup by default: cup art prints facing up, with ironing, on any plate.</li>
+        <li>Keep letters at least 5&nbsp;mm tall and use a bold font. Thin strokes in small text print soft.</li>
         <li><strong>Two colours:</strong> the file has two parts. <em>marker body</em> is filament 1 and <em>marker art</em> is filament 2. Set both filament slots in Bambu Studio before slicing.</li>
         <li>The default depth of 0.8&nbsp;mm gives four layers at 0.2&nbsp;mm, enough for the art colour to be fully opaque. For white or other light art on a dark body, try 1.0&nbsp;mm.</li>
         <li>The file asks for <strong>Arachne</strong> walls on the marker, so thin strokes and small QR modules don't drop out. For fine detail, 0.12–0.16&nbsp;mm layers and a slower top/bottom surface speed (30–50&nbsp;mm/s) help.</li>
@@ -108,7 +103,8 @@
     <div class="card sticky">
       <div class="card-head">
         <div class="tabs" role="tablist">
-          <button type="button" role="tab" data-view="2d" aria-selected="true">Face</button>
+          <button type="button" role="tab" data-view="face" aria-selected="true">Face <span data-count="face"></span></button>
+          <button type="button" role="tab" data-view="cup" aria-selected="false">Cup <span data-count="cup"></span></button>
           <button type="button" role="tab" data-view="3d" aria-selected="false">3D</button>
         </div>
         <div class="colors">

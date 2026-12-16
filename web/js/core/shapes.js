@@ -242,7 +242,7 @@ export function qrShape(content, size, { ecl = 'M', negative = false } = {}) {
   qr.addData(String(content), 'Byte');
   qr.make();
   const n = qr.getModuleCount();
-  const quiet = negative ? 1 : 0;
+  const quiet = negative ? 2 : 0;   // light margin around a negative code (the body around a positive one is the margin)
   const m = size / (n + 2 * quiet);
   const half = size / 2;
   const rects = [];

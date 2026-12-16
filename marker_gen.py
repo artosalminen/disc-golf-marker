@@ -4,8 +4,8 @@
 The marker is a mini disc (default 100 mm x 10 mm) with a flat face that is
 printed on the bed; that face carries the artwork. Artwork is placed in the
 bottom layers, mirrored so that it reads correctly when the marker is flipped.
-With side = "cup" the art goes into the floor inside the cup instead, printed
-facing up (not mirrored, ironed).
+An item with on = "cup" goes into the floor inside the cup instead, printed
+facing up (not mirrored, ironed). The design-wide side sets the default.
 The same geometry is used by the web version in web/js/core.
 
 Modes
@@ -113,7 +113,7 @@ def disc_cross_section(d):
 DEFAULTS = dict(
     mode="inlay",          # inlay | engrave
     depth=0.8,             # mm. Inlay: 4 layers at 0.2 (opaque). Engrave: recess depth
-    side="face",           # art side: face (flat, on the bed) | cup (cup floor, facing up)
+    side="face",           # default side for items without "on": face (on the bed) | cup (facing up)
     diameter=100.0,        # marker diameter (mm)
     height=10.0,           # marker height (mm)
     edge="bevel",          # face edge: bevel | rounded | sharp
@@ -294,6 +294,16 @@ class Item:
         return (g.bounds[3] - g.bounds[1]) * self.scale
 
 
+def item_side(spec: dict, cfg: dict) -> str:
+    """An item's own "on", else the design-wide side (QR codes are web only)."""
+    on = spec.get("on")
+    if on in ("face", "cup"):
+        return on
+    if spec.get("type") == "qr":
+        return "cup"
+    return cfg.get("side", "face")
+
+
 def build_items(cfg: dict, base_dir: Path) -> list[Item]:
     items = []
     for i, spec in enumerate(cfg.get("item", [])):
@@ -404,7 +414,7 @@ def compose(items, cfg):
     art = _clean(unary_union([it.placed() for it in items]))
     if cfg["invert"]:
         art = _clean(Point(0, 0).buffer(float(cfg["safe_radius"]), quad_segs=128).difference(art))
-    clip = cfg["dims"]["cup_clip"] if cfg["side"] == "cup" else cfg["dims"]["face_radius"] - 0.5
+    clip = cfg["dims"]["cup_clip"] if cfg["on"] == "cup" else cfg["dims"]["face_radius"] - 0.5
     art = _clean(art.intersection(Point(0, 0).buffer(clip, quad_segs=128)))
     return art
 
@@ -416,7 +426,7 @@ def check_printability(art, cfg, nozzle=0.4):
     opened = art.buffer(-r).buffer(r)
     lost = (art.area - opened.area) / art.area
     if lost > 0.03:
-        print(f"  ! {lost * 100:.0f}% of the art is thinner than {nozzle} mm - "
+        print(f"  ! {lost * 100:.0f}% of the {cfg['on']} art is thinner than {nozzle} mm - "
               "make it larger or use a bolder font")
     if cfg["mode"] == "engrave":
         closed = art.buffer(r).buffer(-r)
@@ -453,20 +463,22 @@ def shape_to_cross_section(g):
     return CrossSection.even_odd(rings)
 
 
-def make_parts(art, cfg, base_dir):
+def make_parts(art, cup, cfg, base_dir):
     body = body_manifold(cfg, base_dir)
     depth = float(cfg["depth"])
     if not 0.1 <= depth <= PLATE - 0.6:
         raise SystemExit(f"depth must be between 0.1 and {PLATE - 0.6} mm")
-    if art.is_empty:
-        return {"body": body}
-    if cfg["side"] == "cup":
-        # Cup floor (z = PLATE) faces up while printing: no mirroring.
-        cutter = shape_to_cross_section(art).extrude(depth + 1.0).translate((0, 0, PLATE - depth))
-    else:
+    cutters = []
+    if not art.is_empty:
         # Bed-side face: mirror X so it reads correctly when the marker is flipped.
         phys = affinity.scale(art, -1, 1, origin=(0, 0))
-        cutter = shape_to_cross_section(phys).extrude(depth + 1.0).translate((0, 0, -1.0))
+        cutters.append(shape_to_cross_section(phys).extrude(depth + 1.0).translate((0, 0, -1.0)))
+    if not cup.is_empty:
+        # Cup floor (z = PLATE) faces up while printing: no mirroring.
+        cutters.append(shape_to_cross_section(cup).extrude(depth + 1.0).translate((0, 0, PLATE - depth)))
+    if not cutters:
+        return {"body": body}
+    cutter = cutters[0] if len(cutters) == 1 else cutters[0] + cutters[1]
     carved = body - cutter
     parts = {"body": carved}
     if cfg["mode"] == "inlay":
@@ -498,7 +510,7 @@ def print_settings(cfg):
     """Per-object Bambu Studio settings: Arachne walls keep thin strokes and small
     QR modules; ironing smooths the art when it is printed facing up."""
     s = {"wall_generator": "arachne"}
-    if cfg.get("side") == "cup":
+    if cfg.get("cup_used"):
         s["ironing_type"] = "top"
     return s
 
@@ -613,7 +625,7 @@ def write_stl(path: Path, m: Manifold):
         f.write(rec.tobytes())
 
 
-def write_preview(path: Path, art, cfg):
+def write_preview(path: Path, art, cfg, side="face"):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -626,8 +638,10 @@ def write_preview(path: Path, art, cfg):
     fig, ax = plt.subplots(figsize=(5, 5), dpi=150)
     d = cfg["dims"]
     ax.add_patch(Circle((0, 0), d["R"], color=_shade(body_c, 0.8)))
-    ax.add_patch(Circle((0, 0), d["face_radius"], color=body_c))
-    ax.add_patch(Circle((0, 0), cfg["safe_radius"], fill=False, ls="--", lw=0.6, ec="#00000055"))
+    cup = side == "cup"
+    ax.add_patch(Circle((0, 0), d["R"] - d["rim"] if cup else d["face_radius"], color=body_c))
+    ax.add_patch(Circle((0, 0), d["cup_safe"] if cup else cfg["safe_radius"],
+                        fill=False, ls="--", lw=0.6, ec="#00000055"))
     polys = list(art.geoms) if isinstance(art, MultiPolygon) else [art]
     for p in polys:
         if p.is_empty:
@@ -642,7 +656,7 @@ def write_preview(path: Path, art, cfg):
     ax.set_ylim(-d["R"] - 2, d["R"] + 2)
     ax.set_aspect("equal")
     ax.axis("off")
-    ax.set_title(f"{cfg['mode']} - face view (as used)", fontsize=8)
+    ax.set_title(f"{cfg['mode']} - {'cup' if cup else 'face'} view (as used)", fontsize=8)
     fig.savefig(path, bbox_inches="tight", facecolor="white")
     plt.close(fig)
 
@@ -685,13 +699,20 @@ def generate(cfg: dict, base_dir: Path, out: Path):
     c["dims"] = disc_dims(float(c["diameter"]), float(c["height"]), c["edge"])
     c["side"] = "cup" if c.get("side") == "cup" else "face"
     if c.get("safe_radius") is None:
-        c["safe_radius"] = c["dims"]["cup_safe" if c["side"] == "cup" else "safe_radius"]
+        c["safe_radius"] = c["dims"]["safe_radius"]
     print(f"Generating {out.name}  ({c['mode']}, depth {c['depth']} mm, "
           f"{c['dims']['R'] * 2:g} x {c['dims']['H']:g} mm, {c['edge']} edge)")
-    items = layout(build_items(c, base_dir), c)
-    art = compose(items, c)
-    check_printability(art, c)
-    parts = make_parts(art, c, base_dir)
+    arts = {}
+    for side in ("face", "cup"):
+        specs = [s for s in c["item"] if item_side(s, c) == side]
+        sc = dict(c, item=specs, on=side,
+                  safe_radius=c["dims"]["cup_safe"] if side == "cup" else c["safe_radius"])
+        items = layout(build_items(sc, base_dir), sc) if specs else []
+        arts[side] = compose(items, sc) if items else Polygon()
+        check_printability(arts[side], sc)
+    art = arts["face"]
+    c["cup_used"] = not arts["cup"].is_empty
+    parts = make_parts(art, arts["cup"], c, base_dir)
     out.parent.mkdir(parents=True, exist_ok=True)
     write_3mf(out, parts, out.stem, c)
     print(f"  wrote {out}")
@@ -703,9 +724,12 @@ def generate(cfg: dict, base_dir: Path, out: Path):
             write_stl(p, m)
             print(f"  wrote {p}")
     if c["preview"]:
-        p = out.with_suffix(".png")
-        write_preview(p, art, c)
-        print(f"  wrote {p}")
+        for side, a in arts.items():
+            if side == "cup" and a.is_empty:
+                continue
+            p = out.with_suffix(".png") if side == "face" else out.with_name(out.stem + "_cup.png")
+            write_preview(p, a, c, side)
+            print(f"  wrote {p}")
 
 
 def main(argv=None):

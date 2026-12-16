@@ -2,7 +2,9 @@
 //
 // design = {
 //   mode: 'inlay' | 'engrave', depth, diameter, height, font, invert, gap,
-//   item: [ {type:'text'|'arc'|'svg'|'qr', ...} ]
+//   item: [ {type:'text'|'arc'|'svg'|'qr', on: 'face'|'cup', ...} ]
+// Each item goes on the flat face (printed on the bed) or the cup floor (printed
+// facing up). QR codes default to the cup, everything else to the face.
 // }
 // fonts: { name: opentype.Font }, svgPolys(item) -> polygons for svg items.
 
@@ -10,7 +12,7 @@ import { discDims, discManifold, PLATE } from './disc.js';
 import * as S from './shapes.js';
 
 export const DEFAULTS = {
-  mode: 'inlay', depth: 0.8, side: 'face', diameter: 100, height: 10, edge: 'bevel', font: 'Lato Black',
+  mode: 'inlay', depth: 0.8, diameter: 100, height: 10, edge: 'bevel', font: 'Lato Black',
   invert: false, gap: 3, fit: true, segments: 256,
 };
 
@@ -112,6 +114,11 @@ function layout(items, cfg, warn, info) {
     }
     if (!changed) break;
   }
+  for (const it of items) {
+    if (it.kind !== 'text' && it.kind !== 'arc') continue;
+    const h = num(it.spec.height, it.kind === 'arc' ? 5 : 8) * it.scale;
+    if (h < 4) warn(`"${it.label()}" letters are ${h.toFixed(1)} mm tall - 5 mm or more prints and reads much better`);
+  }
   for (const it of flow) {
     if (!S.fitsCircle(it.placed(), inner + 0.05)) warn(`"${it.label()}" extends outside the safe area - move it closer to the centre`);
     if (it.scale < 0.999) info(`"${it.label()}" was scaled to ${Math.round(it.scale * 100)}% to fit`);
@@ -122,42 +129,63 @@ function layout(items, cfg, warn, info) {
 export function buildArt(design, ctx) {
   const cfg = { ...DEFAULTS, ...design };
   cfg.dims = discDims(num(cfg.diameter, 100), num(cfg.height, 10), cfg.edge);
-  cfg.side = cfg.side === 'cup' ? 'cup' : 'face';
-  cfg.safe_radius = num(design.safe_radius, cfg.side === 'cup' ? cfg.dims.cupSafe : cfg.dims.safeRadius);
+  cfg.safe_radius = num(design.safe_radius, cfg.dims.safeRadius);
+  cfg.cup_safe = cfg.dims.cupSafe;
   const warnings = [], notes = [];
   const warn = (m) => warnings.push(m), info = (m) => notes.push(m);
-  const items = [];
-  (cfg.item || []).forEach((spec, idx) => {
-    try {
-      const g = buildItem(spec, cfg, ctx, warn);
-      if (g && g.length) { const it = new Item(spec, g); it.index = idx; items.push(it); }
-    } catch (e) { warn(`Item ${idx + 1}: ${e.message}`); }
-  });
-  layout(items, cfg, warn, info);
-  let art = S.union(items.map((i) => i.placed()));
-  if (cfg.invert) art = S.difference(S.circle(cfg.safe_radius), art);
-  art = S.intersection(art, S.circle(cfg.side === 'cup' ? cfg.dims.cupClip : cfg.dims.faceRadius - 0.5));
-  // printability (0.4 mm nozzle)
-  const A = S.area(art);
-  if (A > 0) {
-    const lost = (A - S.area(S.openClose(art, 0.2, true))) / A;
-    if (lost > 0.03) warn(`${Math.round(lost * 100)}% of the art is thinner than 0.4 mm and may not print - make it larger or use a bolder font`);
-    if (cfg.mode === 'engrave') {
-      const filled = (S.area(S.openClose(art, 0.2, false)) - A) / A;
-      if (filled > 0.05) warn('Some gaps between engraved strokes are narrower than 0.4 mm');
-    }
+  const out = { cfg, warnings, notes, items: [], art: [], cup: [] };
+  for (const side of ['face', 'cup']) {
+    const safe = side === 'cup' ? cfg.cup_safe : cfg.safe_radius;
+    const sc = { ...cfg, safe_radius: safe };
+    const items = [];
+    (cfg.item || []).forEach((spec, idx) => {
+      if (itemSide(spec, cfg) !== side) return;
+      try {
+        const g = buildItem(spec, sc, ctx, warn);
+        if (g && g.length) { const it = new Item(spec, g); it.index = idx; it.on = side; items.push(it); }
+      } catch (e) { warn(`Item ${idx + 1}: ${e.message}`); }
+    });
+    if (!items.length) continue;
+    layout(items, sc, warn, info);
+    let art = S.union(items.map((i) => i.placed()));
+    if (cfg.invert) art = S.difference(S.circle(safe), art);
+    art = S.intersection(art, S.circle(side === 'cup' ? cfg.dims.cupClip : cfg.dims.faceRadius - 0.5));
+    checkPrintable(art, cfg, side, warn);
+    out[side === 'cup' ? 'cup' : 'art'] = art;
+    out.items.push(...items);
   }
-  return { art, cfg, warnings, notes, items };
+  return out;
+}
+
+/** Which side an item goes on: its own "on", else QR codes in the cup, else the face
+ *  (or the cup for designs saved with the older design-wide side = 'cup'). */
+export function itemSide(spec, cfg = {}) {
+  if (spec.on === 'cup' || spec.on === 'face') return spec.on;
+  if ((spec.type || 'text') === 'qr') return 'cup';
+  return cfg.side === 'cup' ? 'cup' : 'face';
+}
+
+function checkPrintable(art, cfg, side, warn) {
+  // 0.4 mm nozzle
+  const A = S.area(art);
+  if (!(A > 0)) return;
+  const where = side === 'cup' ? 'cup' : 'face';
+  const lost = (A - S.area(S.openClose(art, 0.2, true))) / A;
+  if (lost > 0.03) warn(`${Math.round(lost * 100)}% of the ${where} art is thinner than 0.4 mm and may not print - make it larger or use a bolder font`);
+  if (cfg.mode === 'engrave') {
+    const filled = (S.area(S.openClose(art, 0.2, false)) - A) / A;
+    if (filled > 0.05) warn(`Some gaps between engraved strokes on the ${where} are narrower than 0.4 mm`);
+  }
 }
 
 /** Per-object Bambu Studio settings for the 3MF: Arachne walls keep thin strokes and
  *  small QR modules; ironing smooths the art when it is printed facing up. */
-export function printSettings(cfg) {
-  return cfg.side === 'cup' ? { wall_generator: 'arachne', ironing_type: 'top' } : { wall_generator: 'arachne' };
+export function printSettings(cfg, cup = []) {
+  return cup.length ? { wall_generator: 'arachne', ironing_type: 'top' } : { wall_generator: 'arachne' };
 }
 
 /** Stage 2: 3D parts as plain mesh data {verts: Float32Array, tris: Uint32Array}. */
-export function buildParts(art, cfg) {
+export function buildParts(art, cfg, cup = []) {
   const M = S.wasm();
   const t = S.scope();
   try {
@@ -165,14 +193,15 @@ export function buildParts(art, cfg) {
     if (!(depth >= 0.1 && depth <= PLATE - 0.6)) throw new Error(`Depth must be between 0.1 and ${PLATE - 0.6} mm`);
     const body = discManifold(M, cfg.dims, t, cfg.segments);
     const parts = {};
-    if (!art.length) {
+    // face: printed on the bed, so mirror X to read correctly when flipped.
+    // cup floor (z = PLATE) faces up while printing: no mirroring.
+    const cutters = [];
+    if (art.length) cutters.push(t(t(S.toCS(t, S.mirrorX(art)).extrude(depth + 1)).translate([0, 0, -1])));
+    if (cup.length) cutters.push(t(t(S.toCS(t, cup).extrude(depth + 1)).translate([0, 0, PLATE - depth])));
+    if (!cutters.length) {
       parts.body = body;
     } else {
-      // face side: printed on the bed, so mirror X to read correctly when flipped.
-      // cup side: the cup floor (z = PLATE) faces up while printing - no mirroring.
-      const cup = cfg.side === 'cup';
-      const cs = S.toCS(t, cup ? art : S.mirrorX(art));
-      const cutter = t(t(cs.extrude(depth + 1)).translate([0, 0, cup ? PLATE - depth : -1]));
+      const cutter = cutters.length > 1 ? t(cutters[0].add(cutters[1])) : cutters[0];
       parts.body = t(body.subtract(cutter));
       if (cfg.mode === 'inlay') parts.art = t(body.intersect(cutter));
     }

@@ -9,7 +9,7 @@ depth    = 0.8        # inlay: 0.8 = 4 layers at 0.2 mm (opaque art). engrave: 0
 diameter = 100        # marker size
 height   = 10
 edge     = "bevel"    # face edge: "bevel" (45 deg), "rounded" or "sharp" (largest face)
-side     = "face"     # art side: "face" (flat, printed on the bed) or "cup" (inside the cup, printed face up)
+side     = "face"     # default side for items: "face" (flat, printed on the bed) or "cup" (inside the cup, face up); set on = "cup" per item
 font     = "Lato Black"   # bundled: Lato Black, Lato Bold, Archivo Black, Anton, Bebas Neue,
                           # Russo One, Black Ops One, Permanent Marker, Lobster
                           # or a system font name / path to a .ttf

@@ -4,7 +4,7 @@ import { setWasm } from './core/shapes.js';
 import { svgToPolys, sizeSvg } from './core/svg.js';
 import { buildArt, buildParts, DEFAULTS } from './core/generate.js';
 import { build3mf, buildStl, zipFiles } from './core/export.js';
-import { printSettings } from './core/generate.js';
+import { printSettings, itemSide } from './core/generate.js';
 import { UPLOAD_URL } from './config.js';
 import { canShareLinks, shareUrl, decodeDesign } from './share.js';
 
@@ -42,9 +42,10 @@ async function defaultDesign() {
   return {
     ...DEFAULTS, colors: ['#1f5fbf', '#ffffff'],
     item: [
-      { type: 'arc', text: 'DISC GOLF', side: 'top', height: 6, spacing: 0.6 },
-      ...(svg ? [{ type: 'svg', file: 'basket.svg', svg, height: 36 }] : []),
-      { type: 'arc', text: SITE, side: 'bottom', height: 4.5 },
+      { type: 'arc', text: 'DISC GOLF', side: 'top', height: 8, spacing: 0.8, on: 'face' },
+      ...(svg ? [{ type: 'svg', file: 'basket.svg', svg, height: 34, on: 'face' }] : []),
+      { type: 'arc', text: SITE.split('/')[0], side: 'bottom', height: 7, spacing: 0.6, on: 'face' },
+      { type: 'qr', content: 'https://' + SITE + '/', size: 36, ecl: 'M', negative: true, on: 'cup' },
     ],
   };
 }
@@ -52,7 +53,8 @@ async function defaultDesign() {
 function normalise(d) {
   const out = { ...DEFAULTS, colors: ['#1f5fbf', '#ffffff'], ...d };
   out.item = Array.isArray(d.item) ? d.item.filter((i) => i && typeof i === 'object') : [];
-  delete out.segments;
+  for (const i of out.item) i.on = itemSide(i, d);   // also converts the old design-wide side
+  delete out.segments; delete out.side;
   return out;
 }
 
@@ -97,26 +99,28 @@ function fillFontSelect(sel, value, withDefault) {
 // item editor
 // ---------------------------------------------------------------------------
 const TYPE_LABEL = { text: 'Text', arc: 'Curved text', svg: 'SVG image', qr: 'QR code' };
+const ON = (first) => ['on', 'sel', 'Side', { options: first === 'cup'
+  ? [['cup', 'Cup'], ['face', 'Face']] : [['face', 'Face'], ['cup', 'Cup']] }];
 const POS = [['x', 'num', 'X (mm)', { step: 0.5 }], ['y', 'num', 'Y (mm)', { step: 0.5, placeholder: 'auto' }], ['rotate', 'num', 'Rotate (°)', { step: 5 }]];
 const FIELDS = {
   text: [['text', 'area', 'Text (Enter = new line)'], ['height', 'num', 'Letter height (mm)', { step: 0.5, min: 1 }],
     ['font', 'font', 'Font'], ['spacing', 'num', 'Letter spacing (mm)', { step: 0.1 }],
-    ['align', 'sel', 'Align', { options: ['center', 'left', 'right'] }], ...POS],
+    ['align', 'sel', 'Align', { options: ['center', 'left', 'right'] }], ON('face'), ...POS],
   arc: [['text', 'line', 'Text'], ['side', 'sel', 'Position', { options: ['top', 'bottom'] }],
     ['height', 'num', 'Letter height (mm)', { step: 0.5, min: 1 }], ['font', 'font', 'Font'],
-    ['spacing', 'num', 'Letter spacing (mm)', { step: 0.1 }], ['radius', 'num', 'Radius (mm)', { step: 0.5, placeholder: 'auto' }]],
+    ['spacing', 'num', 'Letter spacing (mm)', { step: 0.1 }], ['radius', 'num', 'Radius (mm)', { step: 0.5, placeholder: 'auto' }], ON('face')],
   svg: [['svg', 'file', 'SVG file'], ['width', 'num', 'Width (mm)', { step: 1, placeholder: 'auto' }],
     ['height', 'num', 'Height (mm)', { step: 1, placeholder: 'auto' }],
-    ['light_fill', 'sel', 'White areas', { options: [['erase', 'cut away'], ['ignore', 'ignore'], ['fill', 'print']] }], ...POS],
+    ['light_fill', 'sel', 'White areas', { options: [['erase', 'cut away'], ['ignore', 'ignore'], ['fill', 'print']] }], ON('face'), ...POS],
   qr: [['content', 'area', 'Content (URL, phone, text)'], ['size', 'num', 'Size (mm)', { step: 1, min: 10 }],
     ['ecl', 'sel', 'Error correction', { options: [['L', 'L (7%)'], ['M', 'M (15%)'], ['Q', 'Q (25%)'], ['H', 'H (30%)']] }],
-    ['negative', 'check', 'Negative (use when art colour is lighter than body)'], ...POS],
+    ['negative', 'check', 'Negative (use when art colour is lighter than body)'], ON('cup'), ...POS],
 };
 const NEW_ITEM = {
-  text: () => ({ type: 'text', text: SITE, height: 6 }),
-  arc: () => ({ type: 'arc', text: SITE, side: 'bottom', height: 4.5 }),
-  svg: () => ({ type: 'svg', file: '', svg: '', width: 30 }),
-  qr: () => ({ type: 'qr', content: 'https://' + SITE + '/', size: 30, ecl: 'M' }),
+  text: () => ({ type: 'text', text: SITE.split('/')[0], height: 8, on: 'face' }),
+  arc: () => ({ type: 'arc', text: SITE.split('/')[0], side: 'bottom', height: 6, on: 'face' }),
+  svg: () => ({ type: 'svg', file: '', svg: '', width: 30, on: 'face' }),
+  qr: () => ({ type: 'qr', content: 'https://' + SITE + '/', size: 36, ecl: 'M', on: 'cup' }),
 };
 
 function renderItems() {
@@ -232,7 +236,6 @@ function bindSettings() {
   num('depth', 'depth'); num('diameter', 'diameter'); num('height', 'height');
   $('mode').addEventListener('change', () => { design.mode = $('mode').value; syncSettings(); schedule(); });
   $('edge').addEventListener('change', () => { design.edge = $('edge').value; syncSettings(); schedule(); });
-  $('side').addEventListener('change', () => { design.side = $('side').value; syncSettings(); schedule(); });
   $('invert').addEventListener('change', () => { design.invert = $('invert').checked; schedule(); });
   $('font').addEventListener('change', () => { design.font = $('font').value; schedule(); });
   $('colorBody').addEventListener('input', () => { design.colors[0] = $('colorBody').value; recolor(); });
@@ -242,21 +245,18 @@ function syncSettings() {
   $('mode').value = design.mode; $('depth').value = design.depth; $('diameter').value = design.diameter;
   $('height').value = design.height; $('invert').checked = !!design.invert;
   $('edge').value = ['bevel', 'rounded', 'sharp'].includes(design.edge) ? design.edge : 'bevel';
-  $('side').value = design.side === 'cup' ? 'cup' : 'face';
   fillFontSelect($('font'), design.font, false);
   $('colorBody').value = design.colors[0]; $('colorArt').value = design.colors[1];
   $('colorArtLabel').hidden = design.mode === 'engrave';
   $('modeHint').textContent = design.mode === 'inlay'
-    ? 'Two parts: body = filament 1, art = filament 2, set flush into the face.'
-    : 'One filament: the art is cut into the face as a recess.';
+    ? 'Two parts: body = filament 1, art = filament 2, set flush into the surface.'
+    : 'One filament: the art is cut in as a recess.';
   const edgeHint = {
     bevel: '45° edge around the face: hides first-layer squish, comfortable to pick up.',
     rounded: 'Rounded edge around the face: softest feel; the lowest curve is a small overhang at the bed.',
     sharp: 'Square edge: the flat face goes almost to the rim, giving the most room for art.',
   }[$('edge').value];
-  $('modeHint').textContent += ' ' + edgeHint + ' ' + ($('side').value === 'cup'
-    ? 'Art inside the cup prints facing up (ironed, any plate) and reads as printed.'
-    : 'Art on the face prints against the bed: use a smooth plate for a crisp, scannable face.');
+  $('modeHint').textContent += ' ' + edgeHint;
 }
 
 // ---------------------------------------------------------------------------
@@ -302,11 +302,11 @@ async function rebuild() {
     if (token !== buildToken) return;
     if (partsToken === token) { $('busy').hidden = true; return; } // already built for a download
     try {
-      parts = buildParts(r.art, r.cfg);
+      parts = buildParts(r.art, r.cfg, r.cup);
       partsToken = token;
-      if (preview3d) preview3d.setParts(parts, colors(), r.cfg.dims.R, r.cfg.side);
+      if (preview3d) preview3d.setParts(parts, colors(), r.cfg.dims.R, showSide(r));
       const vol = (k) => (parts[k] ? (parts[k].volume / 1000).toFixed(1) + ' cm³' : '');
-      $('stats').textContent = `${r.cfg.dims.R * 2} × ${r.cfg.dims.H} mm · body ${vol('body')}${parts.art ? ' · art ' + vol('art') : ''} · art stays inside Ø ${(r.cfg.safe_radius * 2).toFixed(0)} mm`;
+      $('stats').textContent = `${r.cfg.dims.R * 2} × ${r.cfg.dims.H} mm · body ${vol('body')}${parts.art ? ' · art ' + vol('art') : ''} · art area Ø ${(r.cfg.safe_radius * 2).toFixed(0)} mm on the face, Ø ${(r.cfg.cup_safe * 2).toFixed(0)} mm in the cup`;
     } catch (e) {
       showMessages([{ cls: 'error', text: '3D build failed: ' + e.message }]);
     } finally {
@@ -326,12 +326,21 @@ function shade(hex, k) {
 }
 const safeColor = (c) => (/^#[0-9a-f]{6}$/i.test(c) ? c : '#888888');
 
+// 3D view: the side of the last 2D tab, or the cup when all the art is there
+const showSide = (r) => (r.cup.length && (view2dSide === 'cup' || !r.art.length) ? 'cup' : 'face');
+let view2dSide = 'face';
+
 function draw2d(r) {
-  const R = r.cfg.dims.R, F = r.cfg.dims.faceRadius, s = r.cfg.safe_radius;
+  const cup = view2dSide === 'cup';
+  const R = r.cfg.dims.R, F = cup ? r.cfg.dims.cupRadius : r.cfg.dims.faceRadius, s = cup ? r.cfg.cup_safe : r.cfg.safe_radius;
   const c = colors();
-  const d = r.art.map((ring) => 'M' + ring.map(([x, y]) => `${x.toFixed(3)} ${(-y).toFixed(3)}`).join('L') + 'Z').join('');
+  for (const b of document.querySelectorAll('[data-count]')) {
+    const n = r.items.filter((i) => i.on === b.dataset.count).length;
+    b.textContent = n ? `(${n})` : '';
+  }
+  const d = (cup ? r.cup : r.art).map((ring) => 'M' + ring.map(([x, y]) => `${x.toFixed(3)} ${(-y).toFixed(3)}`).join('L') + 'Z').join('');
   const m = R + 2;
-  $('view2d').innerHTML = `<svg viewBox="${-m} ${-m} ${2 * m} ${2 * m}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Marker face preview">
+  $('view2d').innerHTML = `<svg viewBox="${-m} ${-m} ${2 * m} ${2 * m}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Marker ${cup ? 'cup' : 'face'} preview">
     <circle r="${R}" fill="${safeColor(shade(c.body, 0.8))}"/>
     <circle r="${F}" fill="${safeColor(c.body)}"/>
     <circle r="${s}" fill="none" stroke="#0004" stroke-width="0.25" stroke-dasharray="1.2 1.2"/>
@@ -372,12 +381,12 @@ function download(bytes, name, type) {
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
-function make3mf(p) { return build3mf(p, fileBase(), undefined, printSettings(current.cfg)); }
+function make3mf(p) { return build3mf(p, fileBase(), undefined, printSettings(current.cfg, current.cup)); }
 async function freshParts() {
   clearTimeout(timer);
   if (partsToken !== buildToken || !parts) {
     await rebuild();
-    if (partsToken !== buildToken) { parts = buildParts(current.art, current.cfg); partsToken = buildToken; }
+    if (partsToken !== buildToken) { parts = buildParts(current.art, current.cfg, current.cup); partsToken = buildToken; }
   }
   return parts;
 }
@@ -475,12 +484,13 @@ function bindTabs() {
       for (const o of document.querySelectorAll('[data-view]')) o.setAttribute('aria-selected', String(o === b));
       const is3d = b.dataset.view === '3d';
       $('view2d').hidden = is3d; $('view3d').hidden = !is3d;
+      if (!is3d) { view2dSide = b.dataset.view; if (current) draw2d(current); }
       if (is3d && !preview3d) {
         const { Preview3D } = await import('./preview3d.js');
         preview3d = new Preview3D($('view3d'));
-        if (parts && current) preview3d.setParts(parts, colors(), current.cfg.dims.R, current.cfg.side);
+        if (parts && current) preview3d.setParts(parts, colors(), current.cfg.dims.R, showSide(current));
       }
-      if (preview3d) preview3d.resize();
+      if (preview3d) { preview3d.resize(); if (current) preview3d.showSide(showSide(current)); }
     };
   }
 }
@@ -519,7 +529,7 @@ async function main() {
   bindSettings(); bindDownloads(); bindTabs();
   syncSettings(); renderItems();
   await rebuild();
-  if (location.hash === '#3d') document.querySelector('[data-view="3d"]').click();
+  if (location.hash === '#3d' || location.hash === '#cup') document.querySelector(`[data-view="${location.hash.slice(1)}"]`).click();
   if (loadedFromUrl) note('Loaded a shared design - it is saved on this device when you change something', 9000);
   document.body.dataset.ready = '1';
 }
